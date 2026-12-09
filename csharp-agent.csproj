@@ -93,6 +93,11 @@
     <Compile Include="src\Platform\Kernel\Kernel.cs" />
     <Compile Include="src\Platform\Kernel\AdvApi.cs" />
     <Compile Include="src\Platform\Kernel\User32.cs" />
+    <Compile Include="src\Platform\Socket\ByteOrder.cs" />
+    <Compile Include="src\Platform\Socket\IPAddress.cs" />
+    <Compile Include="src\Platform\Socket\AfdStructs.cs" />
+    <Compile Include="src\Platform\Socket\SocketAddressHelper.cs" />
+    <Compile Include="src\Platform\Socket\Socket.cs" />
     <Compile Include="src\Platform\Console\Console.cs" />
     <Compile Include="src\Platform\Console\Logger.cs" />
     <Compile Include="src\Beacon\FileSystemCommands.cs" />
