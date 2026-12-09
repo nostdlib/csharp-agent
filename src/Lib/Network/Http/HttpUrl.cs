@@ -132,7 +132,7 @@ namespace CSharpAgent
             return true;
         }
 
-        private static bool IsPathText(string text)
+        internal static bool IsPathText(string text)
         {
             return IsPrintableAsciiExceptSpace(text) && text.IndexOf('\\') < 0;
         }
