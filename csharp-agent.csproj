@@ -105,6 +105,8 @@
     <Compile Include="src\Lib\Crypto\Sha2.cs" />
     <Compile Include="src\Lib\Network\NetError.cs" />
     <Compile Include="src\Lib\Network\NetTransport.cs" />
+    <Compile Include="src\Lib\Network\NetPrimitives.cs" />
+    <Compile Include="src\Lib\Network\Http\HttpUrl.cs" />
     <Compile Include="src\Beacon\Beacon.cs" />
     <Compile Include="src\Platform\System\Identity.cs" />
     <Compile Include="src\Core\NativeInterop.cs" />
