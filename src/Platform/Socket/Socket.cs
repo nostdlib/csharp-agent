@@ -1,0 +1,524 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace CSharpAgent
+{
+    internal class Socket
+    {
+        internal const uint IoctlAfdBind = (0x00000012 << 12) | (0 << 2) | 3;
+        internal const uint IoctlAfdConnect = (0x00000012 << 12) | (1 << 2) | 3;
+        internal const uint IoctlAfdRecv = (0x00000012 << 12) | (5 << 2) | 3;
+        internal const uint IoctlAfdSend = (0x00000012 << 12) | (7 << 2) | 3;
+
+        private const uint AfdShareReuse = 0x1;
+        private const uint ObjInherit = 0x00000002;
+        private const uint TdiReceiveNormal = 0x20;
+        private const uint EventAllAccess = 0x1F0003;
+        private const int SynchronizationEvent = 1;
+
+        private const int STATUS_PENDING = 0x00000103; 
+        private const int STATUS_TIMEOUT = 0x00000102;  
+        private const int STATUS_WAIT_0 = 0x00000000; 
+
+        private const int SOCK_STREAM = 1;     
+        private const int IPPROTO_TCP = 6;        
+
+        private const long ConnectTimeout = -50000000L;
+        private const long SendTimeout = -1 * 60 * 1000 * 10000L;
+        private const long RecvTimeout = -5 * 60 * 1000 * 10000L;
+
+        private const int BindOutputSize = 40;
+
+        private readonly IPAddress _ip; 
+        private readonly ushort _port; 
+        private IntPtr _handle;
+
+        private Socket(IPAddress ipAddress, ushort port)
+        {
+            _ip = ipAddress;
+            _port = port;
+            _handle = IntPtr.Zero;
+        }
+
+        internal IntPtr GetFd()
+        {
+            return _handle;
+        }
+
+        internal static Socket Create(IPAddress ipAddress, ushort port)
+        {
+            if (ipAddress == null || !ipAddress.IsValid())
+                return null;
+
+            NtdllApi nt;
+            if (!NtdllApi.TryCreateNtdll(out nt))
+                return null;
+
+            Logger.Debug("[socket] Create(ip: {0}, port: {1})", ipAddress.ToString(), (int)port);
+
+            var sock = new Socket(ipAddress, port);
+
+            var eaBuffer = new AfdSocketParams();
+            eaBuffer.Reserved = 0;
+            eaBuffer.EaNameLength = 0x0F1E;
+            eaBuffer.EaValueLength = 0x001E;
+            eaBuffer.AfdOperation = new byte[16];
+            eaBuffer.Flags = 0;
+            eaBuffer.GroupId = 0;
+            eaBuffer.AddressFamily = SocketAddressHelper.GetAddressFamily(ipAddress);
+            eaBuffer.SocketType = SOCK_STREAM;
+            eaBuffer.Protocol = IPPROTO_TCP;
+            eaBuffer.ProviderInfoLength = 0;
+            eaBuffer.ProviderInfo = new ushort[8];
+
+            const string afdOpSource = "AfdOpenPacketXX"; // 15 chars
+            for (int i = 0; i < afdOpSource.Length; i++)
+                eaBuffer.AfdOperation[i] = (byte)afdOpSource[i];
+            eaBuffer.AfdOperation[15] = 0;
+
+            const string afdNameSource = @"\Device\Afd\Endpoint";
+
+            var afdName = new UNICODE_STRING();
+            afdName.Buffer = Marshal.StringToHGlobalUni(afdNameSource);
+            afdName.Length = (ushort)(afdNameSource.Length * 2);
+            afdName.MaximumLength = (ushort)((afdNameSource.Length + 1) * 2);
+
+            IntPtr eaPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(AfdSocketParams)));
+            IntPtr namePtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(UNICODE_STRING)));
+            try
+            {
+                Marshal.StructureToPtr(eaBuffer, eaPtr, false);
+                Marshal.StructureToPtr(afdName, namePtr, false);
+
+                var objectAttributes = new OBJECT_ATTRIBUTES();
+                objectAttributes.Length = (uint)Marshal.SizeOf(typeof(OBJECT_ATTRIBUTES));
+                objectAttributes.RootDirectory = IntPtr.Zero;
+                objectAttributes.Attributes = FileInformation.OBJ_CASE_INSENSITIVE | ObjInherit;
+                objectAttributes.ObjectName = namePtr;
+                objectAttributes.SecurityDescriptor = IntPtr.Zero;
+                objectAttributes.SecurityQualityOfService = IntPtr.Zero;
+
+                var iosb = new IO_STATUS_BLOCK();
+                long allocationSize = Marshal.SizeOf(typeof(AfdSocketParams));
+
+                int status = nt.ZwCreateFile(
+                    out sock._handle,
+                    FileInformation.GENERIC_READ | FileInformation.GENERIC_WRITE | FileInformation.SYNCHRONIZE,
+                    ref objectAttributes,
+                    ref iosb,
+                    ref allocationSize,
+                    0,
+                    FileInformation.FILE_SHARE_READ | FileInformation.FILE_SHARE_WRITE,
+                    FileInformation.FILE_OPEN_IF,
+                    0,
+                    eaPtr,
+                    (uint)Marshal.SizeOf(typeof(AfdSocketParams)));
+
+                if (status < 0)
+                {
+                    Logger.Debug("[socket] Create: ZwCreateFile failed: 0x{0:X8}", (uint)status);
+                    return null;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(eaPtr);
+                Marshal.FreeHGlobal(namePtr);
+                Marshal.FreeHGlobal(afdName.Buffer);
+            }
+
+            Logger.Debug("[socket] Create: handle 0x{0:X}", (ulong)sock._handle.ToInt64());
+            return sock;
+        }
+
+        internal bool IsValid()
+        {
+            return _handle != IntPtr.Zero;
+        }
+
+        public bool Open()
+        {
+            if (!IsValid())
+                return false;
+
+            NtdllApi nt;
+            if (!NtdllApi.TryCreateNtdll(out nt))
+                return false;
+
+            Logger.Debug("[socket] Open(handle: 0x{0:X}, port: {1})",
+                (ulong)_handle.ToInt64(), (int)_port);
+
+            bool bindResult = _ip.IsIPv6()
+                ? Bind(nt, SocketAddressHelper.PrepareBindAddress6(0))
+                : Bind(nt, SocketAddressHelper.PrepareBindAddress4(0));
+
+            if (!bindResult)
+                return false;
+
+            IntPtr sockEvent;
+            int evtStatus = nt.ZwCreateEvent(
+                out sockEvent,
+                EventAllAccess,
+                IntPtr.Zero,
+                SynchronizationEvent,
+                false);
+
+            if (evtStatus != 0)
+                return false;
+
+            IntPtr connectInfoPtr = _ip.IsIPv6()
+                ? Marshal.AllocHGlobal(Marshal.SizeOf(typeof(AfdConnectInfo6)))
+                : Marshal.AllocHGlobal(Marshal.SizeOf(typeof(AfdConnectInfo)));
+            IntPtr timeoutPtr = Marshal.AllocHGlobal(8);
+            IntPtr iosbPtr = AllocAndZero();
+            try
+            {
+                if (_ip.IsIPv6())
+                {
+                    var connectInfo = new AfdConnectInfo6();
+                    connectInfo.UseSAN = IntPtr.Zero;
+                    connectInfo.Root = IntPtr.Zero;
+                    connectInfo.Unknown = IntPtr.Zero;
+                    connectInfo.Address = SocketAddressHelper.PrepareAddress6(_ip, _port);
+                    Marshal.StructureToPtr(connectInfo, connectInfoPtr, false);
+                }
+                else
+                {
+                    var connectInfo = new AfdConnectInfo();
+                    connectInfo.UseSAN = IntPtr.Zero;
+                    connectInfo.Root = IntPtr.Zero;
+                    connectInfo.Unknown = IntPtr.Zero;
+                    connectInfo.Address = SocketAddressHelper.PrepareAddress4(_ip, _port);
+                    Marshal.StructureToPtr(connectInfo, connectInfoPtr, false);
+                }
+
+                uint connectSize = (uint)(_ip.IsIPv6()
+                    ? Marshal.SizeOf(typeof(AfdConnectInfo6))
+                    : Marshal.SizeOf(typeof(AfdConnectInfo)));
+
+                Marshal.WriteInt64(timeoutPtr, ConnectTimeout);
+
+                int status = nt.ZwDeviceIoControlFile(
+                    _handle, sockEvent, IntPtr.Zero, IntPtr.Zero, iosbPtr, IoctlAfdConnect,
+                    connectInfoPtr, connectSize, IntPtr.Zero, 0);
+
+                if (status == STATUS_PENDING)
+                {
+                    int waitStatus = nt.ZwWaitForSingleObject(sockEvent, false, timeoutPtr);
+                    if (waitStatus != STATUS_WAIT_0)
+                    {
+                        status = waitStatus;
+                        Logger.Debug("[socket] Open: connect wait failed: 0x{0:X8}", (uint)status);
+                        return false;
+                    }
+                    status = Marshal.ReadInt32(iosbPtr, 0);
+                }
+
+                if (status < 0)
+                {
+                    Logger.Debug("[socket] Open: connect failed: 0x{0:X8}", (uint)status);
+                    return false;
+                }
+
+                Logger.Debug("[socket] Open: connected successfully");
+                return true;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(iosbPtr);
+                Marshal.FreeHGlobal(connectInfoPtr);
+                Marshal.FreeHGlobal(timeoutPtr);
+                nt.ZwClose(sockEvent);
+            }
+        }
+        private bool Bind(NtdllApi nt, object address)
+        {
+            object bindConfig;
+            int inputSize;
+
+            if (address is SockAddr)
+            {
+                AfdBindData config = new AfdBindData();
+                config.ShareType = AfdShareReuse;
+                config.Address = (SockAddr)address;
+
+                bindConfig = config;
+                inputSize = Marshal.SizeOf(typeof(AfdBindData));
+            }
+            else if (address is SockAddr6)
+            {
+                AfdBindData6 config = new AfdBindData6();
+                config.ShareType = AfdShareReuse;
+                config.Address = (SockAddr6)address;
+
+                bindConfig = config;
+                inputSize = Marshal.SizeOf(typeof(AfdBindData6));
+            }
+            else
+            {
+                return false;
+            }
+
+            IntPtr sockEvent;
+            int evtStatus = nt.ZwCreateEvent(
+                out sockEvent,
+                EventAllAccess,
+                IntPtr.Zero,
+                SynchronizationEvent,
+                false);
+
+            if (evtStatus != 0)
+                return false;
+
+            IntPtr inputPtr = Marshal.AllocHGlobal(inputSize);
+            IntPtr outputPtr = Marshal.AllocHGlobal(BindOutputSize);
+            IntPtr iosbPtr = AllocAndZero();
+
+            try
+            {
+                Marshal.StructureToPtr(bindConfig, inputPtr, false);
+
+                int status = nt.ZwDeviceIoControlFile(
+                    _handle,
+                    sockEvent,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    iosbPtr,
+                    IoctlAfdBind,
+                    inputPtr,
+                    (uint)inputSize,
+                    outputPtr,
+                    BindOutputSize);
+
+                if (status == STATUS_PENDING)
+                {
+                    int waitStatus = nt.ZwWaitForSingleObject(
+                        sockEvent, false, IntPtr.Zero);
+
+                    if (waitStatus != STATUS_WAIT_0)
+                        return false;
+
+                    status = Marshal.ReadInt32(iosbPtr, 0);
+                }
+
+                if (status < 0)
+                {
+                    Logger.Debug("[socket] Bind failed: 0x{0:X8}", (uint)status);
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(iosbPtr);
+                Marshal.FreeHGlobal(inputPtr);
+                Marshal.FreeHGlobal(outputPtr);
+                nt.ZwClose(sockEvent);
+            }
+        }
+        internal int Read(byte[] buffer)
+        {
+            if (buffer == null || buffer.Length == 0)
+                return -1;
+            if (!IsValid())
+                return -1;
+
+            NtdllApi nt;
+            if (!NtdllApi.TryCreateNtdll(out nt))
+                return -1;
+
+            IntPtr sockEvent;
+            int evtStatus = nt.ZwCreateEvent(
+                out sockEvent,
+                EventAllAccess,
+                IntPtr.Zero,
+                SynchronizationEvent,
+                false);
+
+            if (evtStatus != 0)
+                return -1;
+
+            IntPtr bufferPtr = Marshal.AllocHGlobal(buffer.Length);
+            IntPtr wsaPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(AfdWsaBuf)));
+            IntPtr infoPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(AfdSendRecvInfo)));
+            IntPtr timeoutPtr = Marshal.AllocHGlobal(8);
+            IntPtr iosbPtr = AllocAndZero();
+            try
+            {
+                var recvBuffer = new AfdWsaBuf();
+                recvBuffer.Length = (uint)buffer.Length;
+                recvBuffer.Buffer = bufferPtr;
+                Marshal.StructureToPtr(recvBuffer, wsaPtr, false);
+
+                var recvInfo = new AfdSendRecvInfo();
+                recvInfo.BufferArray = wsaPtr;
+                recvInfo.BufferCount = 1;
+                recvInfo.AfdFlags = 0;
+                recvInfo.TdiFlags = TdiReceiveNormal;
+                Marshal.StructureToPtr(recvInfo, infoPtr, false);
+
+                Marshal.WriteInt64(timeoutPtr, RecvTimeout);
+
+                int status = nt.ZwDeviceIoControlFile(
+                    _handle,
+                    sockEvent,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    iosbPtr,
+                    IoctlAfdRecv,
+                    infoPtr,
+                    (uint)Marshal.SizeOf(typeof(AfdSendRecvInfo)),
+                    IntPtr.Zero,
+                    0);
+
+                if (status == STATUS_PENDING)
+                {
+                    int waitStatus = nt.ZwWaitForSingleObject(sockEvent, false, timeoutPtr);
+                    if (waitStatus != STATUS_WAIT_0)
+                        status = waitStatus;
+                    else
+                        status = Marshal.ReadInt32(iosbPtr, 0);
+                }
+
+                if (status < 0)
+                {
+                    Logger.Debug("[socket] Read: failed: 0x{0:X8}", (uint)status);
+                    return -1;
+                }
+
+                long received = Marshal.ReadIntPtr(iosbPtr, IntPtr.Size).ToInt64();
+                if (received > 0)
+                    Marshal.Copy(bufferPtr, buffer, 0, (int)received);
+                Logger.Debug("[socket] Read: {0} bytes", (ulong)received);
+                return (int)received;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(iosbPtr);
+                Marshal.FreeHGlobal(timeoutPtr);
+                Marshal.FreeHGlobal(infoPtr);
+                Marshal.FreeHGlobal(wsaPtr);
+                Marshal.FreeHGlobal(bufferPtr);
+                nt.ZwClose(sockEvent);
+            }
+        }
+
+        internal uint Write(byte[] buffer)
+        {
+            if (buffer == null || buffer.Length == 0)
+                return 0;
+            if (!IsValid())
+                return 0;
+
+            NtdllApi nt;
+            if (!NtdllApi.TryCreateNtdll(out nt))
+                return 0;
+
+            IntPtr sockEvent;
+            int evtStatus = nt.ZwCreateEvent(
+                out sockEvent,
+                EventAllAccess,
+                IntPtr.Zero,
+                SynchronizationEvent,
+                false);
+
+            if (evtStatus != 0)
+                return 0;
+
+            IntPtr bufferPtr = Marshal.AllocHGlobal(buffer.Length);
+            IntPtr wsaPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(AfdWsaBuf)));
+            IntPtr infoPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(AfdSendRecvInfo)));
+            IntPtr timeoutPtr = Marshal.AllocHGlobal(8);
+            IntPtr iosbPtr = AllocAndZero();
+            try
+            {
+                Marshal.Copy(buffer, 0, bufferPtr, buffer.Length);
+
+                var sendInfo = new AfdSendRecvInfo();
+                sendInfo.BufferCount = 1;
+                sendInfo.AfdFlags = 0;
+                sendInfo.TdiFlags = 0;
+
+                uint totalSent = 0;
+
+                do
+                {
+                    var sendBuffer = new AfdWsaBuf();
+                    sendBuffer.Buffer = new IntPtr(bufferPtr.ToInt64() + totalSent);
+                    sendBuffer.Length = (uint)buffer.Length - totalSent;
+                    Marshal.StructureToPtr(sendBuffer, wsaPtr, false);
+
+                    sendInfo.BufferArray = wsaPtr;
+                    Marshal.StructureToPtr(sendInfo, infoPtr, false);
+
+                    Marshal.WriteInt64(timeoutPtr, SendTimeout);
+
+                    int status = nt.ZwDeviceIoControlFile(
+                        _handle,
+                        sockEvent,
+                        IntPtr.Zero,
+                        IntPtr.Zero,
+                        iosbPtr,
+                        IoctlAfdSend,
+                        infoPtr,
+                        (uint)Marshal.SizeOf(typeof(AfdSendRecvInfo)),
+                        IntPtr.Zero,
+                        0);
+
+                    if (status == STATUS_PENDING)
+                    {
+                        int waitStatus = nt.ZwWaitForSingleObject(sockEvent, false, timeoutPtr);
+                        if (waitStatus != STATUS_WAIT_0)
+                            status = waitStatus;
+                        else
+                            status = Marshal.ReadInt32(iosbPtr, 0);
+                    }
+
+                    if (status < 0)
+                        return 0;
+
+                    uint bytesSent = (uint)Marshal.ReadIntPtr(iosbPtr, IntPtr.Size).ToInt64();
+                    if (bytesSent == 0)
+                        break; 
+
+                    totalSent += bytesSent;
+
+                } while (totalSent < (uint)buffer.Length);
+
+                Logger.Debug("[socket] Write: sent {0} bytes", (uint)totalSent);
+                return totalSent;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(iosbPtr);
+                Marshal.FreeHGlobal(timeoutPtr);
+                Marshal.FreeHGlobal(infoPtr);
+                Marshal.FreeHGlobal(wsaPtr);
+                Marshal.FreeHGlobal(bufferPtr);
+                nt.ZwClose(sockEvent);
+            }
+        }
+
+        internal void Close()
+        {
+            if (_handle == IntPtr.Zero)
+                return;
+            Logger.Debug("[socket] Close - handle 0x{0:X}", (ulong)_handle.ToInt64());
+            NtdllApi nt;
+            if (NtdllApi.TryCreateNtdll(out nt))
+                nt.ZwClose(_handle);
+            _handle = IntPtr.Zero;
+        }
+
+        // just a helper function to allocate and zero unmanaged memory for IO_STATUS_BLOCK
+        private static IntPtr AllocAndZero()
+        {
+            int size = Marshal.SizeOf(typeof(IO_STATUS_BLOCK));
+            IntPtr ptr = Marshal.AllocHGlobal(size);
+            for (int off = 0; off < size; off += 8)
+                Marshal.WriteInt64(ptr, off, 0);
+            return ptr;
+        }
+    }
+}

@@ -53,9 +53,13 @@ namespace CSharpAgent
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         public delegate int ZwQueryAttributesFileDelegate(ref OBJECT_ATTRIBUTES objectAttributes, IntPtr fileInformation);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        public delegate int ZwDeviceIoControlFileDelegate(IntPtr fileHandle, IntPtr eventHandle, IntPtr apcRoutine, IntPtr apcContext, IntPtr ioStatusBlock, uint ioControlCode, IntPtr inputBuffer, uint inputBufferLength, IntPtr outputBuffer, uint outputBufferLength);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        public delegate int ZwCreateEventDelegate(out IntPtr eventHandle, uint desiredAccess, IntPtr objectAttributes, int eventType, bool initialState);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-        public delegate int ZwDeviceIoControlFileDelegate(IntPtr fileHandle, IntPtr eventHandle, IntPtr apcRoutine, IntPtr apcContext, ref IO_STATUS_BLOCK ioStatusBlock, uint ioControlCode, IntPtr inputBuffer, uint inputBufferLength, IntPtr outputBuffer, uint outputBufferLength);
+        public delegate int ZwWaitForSingleObjectDelegate(IntPtr handle, bool alertable, IntPtr timeout);
 
         public RtlGetVersionDelegate RtlGetVersion;
         public NtQuerySystemInformationDelegate NtQuerySystemInformation;
@@ -74,6 +78,8 @@ namespace CSharpAgent
         public ZwWriteFileDelegate ZwWriteFile;
         public ZwQueryAttributesFileDelegate ZwQueryAttributesFile;
         public ZwDeviceIoControlFileDelegate ZwDeviceIoControlFile;
+        public ZwCreateEventDelegate ZwCreateEvent;
+        public ZwWaitForSingleObjectDelegate ZwWaitForSingleObject;
 
         public IntPtr ModuleHandle;
         private static NtdllApi _cached;
@@ -96,7 +102,9 @@ namespace CSharpAgent
             ZwQueryInformationFileDelegate zwQueryInformationFile,
             ZwWriteFileDelegate zwWriteFile,
             ZwQueryAttributesFileDelegate zwQueryAttributesFile,
-            ZwDeviceIoControlFileDelegate zwDeviceIoControlFile)
+            ZwDeviceIoControlFileDelegate zwDeviceIoControlFile,
+            ZwCreateEventDelegate zwCreateEvent,
+            ZwWaitForSingleObjectDelegate zwWaitForSingleObject)
         {
             ModuleHandle = moduleHandle;
             RtlGetVersion = rtlGetVersion;
@@ -116,6 +124,8 @@ namespace CSharpAgent
             ZwWriteFile = zwWriteFile;
             ZwQueryAttributesFile = zwQueryAttributesFile;
             ZwDeviceIoControlFile = zwDeviceIoControlFile;
+            ZwCreateEvent = zwCreateEvent;
+            ZwWaitForSingleObject = zwWaitForSingleObject;
         }
 
         public static bool TryCreateNtdll(out NtdllApi instance)
@@ -148,13 +158,15 @@ namespace CSharpAgent
             var zwWriteFile = PebWalker.ResolveDelegate<ZwWriteFileDelegate>("ntdll.dll", "ZwWriteFile");
             var zwQueryAttributesFile = PebWalker.ResolveDelegate<ZwQueryAttributesFileDelegate>("ntdll.dll", "ZwQueryAttributesFile");
             var zwDeviceIoControlFile = PebWalker.ResolveDelegate<ZwDeviceIoControlFileDelegate>("ntdll.dll", "ZwDeviceIoControlFile");
+            var zwCreateEvent = PebWalker.ResolveDelegate<ZwCreateEventDelegate>("ntdll.dll", "ZwCreateEvent");
+            var zwWaitForSingleObject = PebWalker.ResolveDelegate<ZwWaitForSingleObjectDelegate>("ntdll.dll", "ZwWaitForSingleObject");
 
             if (rtlGetVersion == null || ntQuerySystemInformation == null || ntAllocateVirtualMemory == null ||
                 rtlDosPathNameToNtPathName_U == null || rtlFreeUnicodeString == null ||
                 zwCreateFile == null || zwClose == null || zwQueryDirectoryFile == null || zwReadFile == null ||
                 zwSetInformationFile == null || zwQueryVolumeInformationFile == null || zwQueryInformationProcess == null ||
                 zwOpenFile == null || zwQueryInformationFile == null || zwWriteFile == null || zwQueryAttributesFile == null ||
-                zwDeviceIoControlFile == null)
+                zwDeviceIoControlFile == null || zwCreateEvent == null || zwWaitForSingleObject == null)
                 return false;
 
             _cached = new NtdllApi(
@@ -175,7 +187,9 @@ namespace CSharpAgent
                 zwQueryInformationFile,
                 zwWriteFile,
                 zwQueryAttributesFile,
-                zwDeviceIoControlFile
+                zwDeviceIoControlFile,
+                zwCreateEvent,
+                zwWaitForSingleObject
             );
 
             instance = _cached;
