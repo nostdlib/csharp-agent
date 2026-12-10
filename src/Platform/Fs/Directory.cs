@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace CSharpAgent
@@ -92,39 +91,6 @@ namespace CSharpAgent
                 finally { Marshal.FreeHGlobal(namePtr); }
             }
             finally { nt.RtlFreeUnicodeString(ref uniName); }
-        }
-
-        internal static List<DirectoryEntry> GetContent(string path)
-        {
-            var iter = DirectoryIterator.Create(path);
-            if (iter == null)
-                return null;
-            try
-            {
-                var entries = new List<DirectoryEntry>();
-
-                while (iter.Next())
-                {
-                    var entry = iter.Get();
-
-                    if (IsDotEntry(entry))
-                        continue;
-
-                    entries.Add(entry);
-                }
-
-                return iter.HasError ? null : entries;
-            }
-            finally
-            {
-                if (iter != null)
-                    iter.Close();
-            }
-        }
-
-        private static bool IsDotEntry(DirectoryEntry entry)
-        {
-            return entry.Name == "." || entry.Name == "..";
         }
     }
 }

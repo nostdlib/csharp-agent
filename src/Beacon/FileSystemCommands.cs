@@ -9,15 +9,75 @@ namespace CSharpAgent
         private const ulong HashPassCeiling = 0xffff;
         private const int MaxPathUnits = 2048;
 
-        // Get directory content
-        internal static byte[] GetDirectoryContent(string path)
+        // ListDirectory. The request is [path][block]: OPEN starts a listing and answers its
+        // first page, NEXT continues one by its cursor, CLOSE releases one (PagedListing). A
+        // directory that ends inside its own OPEN page IS the whole listing.
+        // Returns the reply's status and its body: a whole directory or a page, the cause tail
+        // of a refusal ([cause u32] under status 1), or nothing at all for a CLOSE's
+        // acknowledgment. A REAL enumeration failure (volume removed, access revoked
+        // mid-read) is a refusal - never a truncated page.
+        internal static uint ListDirectory(byte[] command, out byte[] body)
         {
-            var entries = Directory.GetContent(path);
-            if (entries == null)
-                return null;
-            
-            var body = WireListing.Encode(entries, ListingTimeEncoding.FileTime);
-            return body;
+            // The block is validated first: a request without a terminator, without a block,
+            // or with too few bytes for the one it names is malformed - never a path error.
+            ListingRequest request;
+            if (!PagedListing.ParseRequest(command, 5, command.Length - 5, out request))
+                return Refuse(FsErrorCode.MalformedCommand, out body);
+
+            // The C2 left a listing before its end: release it and acknowledge.
+            if (request.Block == ListingBlock.Close)
+            {
+                ListingCursors.Default.Close(request.Cursor);
+                body = new byte[0];
+                return 0;
+            }
+
+            string path = DecodePath(command, 5);
+            if (path == null)
+                return Refuse(FsErrorCode.PathTooLong, out body);
+
+            ListingCursors cursors = ListingCursors.Default;
+            ListingCursors.Listing listing;
+            if (request.Block == ListingBlock.Open)
+            {
+                listing = cursors.Open(path, PagedListing.ClampMaxEntries(request.MaxEntries));
+                if (listing == null)
+                    return Refuse(FsErrorCode.CauseOf(cursors.LastOpenStatus, FsErrorCode.OpenFailed), out body);
+            }
+            else
+            {
+                listing = cursors.Find(request.Cursor);
+                if (listing == null)
+                    return Refuse(FsErrorCode.MalformedCommand, out body);
+            }
+
+            ListingPage page;
+            uint errorStatus;
+            byte[] frame = PagedListing.WritePage(listing, new ListingLimits(listing.MaxEntries), out page, out errorStatus);
+            if (frame == null)
+            {
+                // Its iterator may sit on a volume that is gone: the listing is closed.
+                cursors.Close(listing.Cursor);
+                return Refuse(FsErrorCode.CauseOf(errorStatus, FsErrorCode.ReadFailed), out body);
+            }
+            if (!page.HasMore)
+                cursors.Close(listing.Cursor); // the directory ended inside this page: the listing is done
+            // A directory that ended inside its own OPEN page answers the ordinary frame, so
+            // nothing streams for an ordinary folder and every reader of a complete listing
+            // parses it unchanged.
+            if (!page.HasMore && request.Block == ListingBlock.Open)
+                frame = PagedListing.CompactToWholeListing(frame);
+            body = frame;
+            return 0;
+        }
+
+        // A refused command's reply: status 1, and a body carrying the cause the C2 reads.
+        private static uint Refuse(uint cause, out byte[] body)
+        {
+            Logger.Error("[fs] 0x05 ListDirectory refused - replying status 1 with cause {0}", cause);
+            body = new byte[4];
+            WireListing.StoreU32(body, 0, cause);
+            return 1;
         }
 
         // Get file content

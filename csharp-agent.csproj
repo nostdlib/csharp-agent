@@ -101,9 +101,12 @@
     <Compile Include="src\Platform\Console\Console.cs" />
     <Compile Include="src\Platform\Console\Logger.cs" />
     <Compile Include="src\Beacon\FileSystemCommands.cs" />
+    <Compile Include="src\Beacon\PagedListing.cs" />
     <Compile Include="src\Platform\Fs\Directory.cs" />
     <Compile Include="src\Platform\Fs\DirectoryEntry.cs" />
     <Compile Include="src\Platform\Fs\DirectoryIterator.cs" />
+    <Compile Include="src\Platform\Fs\ListingCursors.cs" />
+    <Compile Include="src\Platform\Fs\FsErrorCode.cs" />
     <Compile Include="src\Platform\Fs\Wpd.cs" />
     <Compile Include="src\Platform\Fs\File.cs" />
     <Compile Include="src\Beacon\WireListing.cs" />
