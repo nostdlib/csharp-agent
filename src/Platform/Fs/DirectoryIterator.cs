@@ -35,6 +35,12 @@ namespace CSharpAgent
         private bool _wpdUnavailable;           
         private bool _hasError;                 
 
+        // Why the last step failed, for the cause a refused listing answers with (0 = the
+        // step carried no NTSTATUS, or none failed). Create reports through the static: it
+        // hands back no iterator to read it from.
+        internal static uint LastCreateStatus;
+        internal uint LastStatus;
+
         private DirectoryIterator()
         {
             _handle = InvalidHandle;
@@ -52,6 +58,7 @@ namespace CSharpAgent
             var iter = new DirectoryIterator();
             NtdllApi nt;
 
+            LastCreateStatus = 0;
             if (!NtdllApi.TryCreateNtdll(out nt))
                 return null;
 
@@ -104,7 +111,10 @@ namespace CSharpAgent
                         FileInformation.FILE_DIRECTORY_FILE | FileInformation.FILE_SYNCHRONOUS_IO_NONALERT);
 
                     if (status != 0)
+                    {
+                        LastCreateStatus = (uint)status;
                         return null;
+                    }
                     iter._handle = handle;
                 }
                 finally { Marshal.FreeHGlobal(namePtr); }
@@ -128,6 +138,7 @@ namespace CSharpAgent
                     iter._isFirst = false;
                     return iter;
                 }
+                LastCreateStatus = (uint)entryStatus;
                 nt.ZwClose(iter._handle);
                 iter._handle = InvalidHandle;
                 return null;
@@ -142,6 +153,7 @@ namespace CSharpAgent
         internal bool Next()
         {
             _hasError = false;
+            LastStatus = 0;
             if (!IsValid())
             {
                 _hasError = true;
@@ -246,6 +258,7 @@ namespace CSharpAgent
                 if (IsEndOfEnumeration((uint)entryStatus))
                     return false;   
                 _hasError = true;
+                LastStatus = (uint)entryStatus;
                 return false;
             }
             finally

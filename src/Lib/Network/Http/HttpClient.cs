@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Net;
 using System.Text;
 
 namespace CSharpAgent
@@ -29,7 +28,7 @@ namespace CSharpAgent
             IPAddress address;
             if (NetPrimitives.IsIPv4Text(parsed.Host))
             {
-                address = IPAddress.Parse(parsed.Host);
+                address = IPAddress.FromString(parsed.Host);
             }
             else if (resolver == null || !resolver.TryResolve(parsed.Host, budget.RemainingMs(), out address))
             {

@@ -1219,16 +1219,19 @@ namespace CSharpAgent
                         var descriptorSize = Marshal.SizeOf(typeof(STORAGE_DEVICE_DESCRIPTOR)); // 40 — fixed header
                         var query = Marshal.AllocHGlobal(querySize);
                         var descriptor = Marshal.AllocHGlobal(2048);
+                        IntPtr ioctlIosb = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(IO_STATUS_BLOCK)));
                         try
                         {
                             Marshal.StructureToPtr(new STORAGE_PROPERTY_QUERY(), query, false);
+                            for (int off = 0; off < Marshal.SizeOf(typeof(IO_STATUS_BLOCK)); off += 8)
+                                Marshal.WriteInt64(ioctlIosb, off, 0);
                             var ioctlStatus = nt.ZwDeviceIoControlFile(deviceHandle, IntPtr.Zero,
-                                IntPtr.Zero, IntPtr.Zero, ref ioStatusBlock, IoctlStorageQueryProperty,
+                                IntPtr.Zero, IntPtr.Zero, ioctlIosb, IoctlStorageQueryProperty,
                                 query, (uint)querySize, descriptor, 2048);
                             if (ioctlStatus != 0)
                                 return false;
 
-                            if (ioStatusBlock.Information.ToInt64() < descriptorSize)
+                            if (Marshal.ReadIntPtr(ioctlIosb, IntPtr.Size).ToInt64() < descriptorSize)
                                 return false;
                             var storageDescriptor = (STORAGE_DEVICE_DESCRIPTOR)Marshal.PtrToStructure(
                                 descriptor, typeof(STORAGE_DEVICE_DESCRIPTOR));
@@ -1236,6 +1239,7 @@ namespace CSharpAgent
                         }
                         finally
                         {
+                            Marshal.FreeHGlobal(ioctlIosb);
                             Marshal.FreeHGlobal(descriptor);
                             Marshal.FreeHGlobal(query);
                         }

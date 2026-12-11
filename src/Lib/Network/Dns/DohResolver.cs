@@ -1,5 +1,4 @@
 using System;
-using System.Net;
 
 namespace CSharpAgent
 {
@@ -25,10 +24,10 @@ namespace CSharpAgent
         {
             return new DohServer[]
             {
-                new DohServer(IPAddress.Parse("1.1.1.1"), 443, "one.one.one.one", "one.one.one.one"),
-                new DohServer(IPAddress.Parse("1.0.0.1"), 443, "one.one.one.one", "one.one.one.one"),
-                new DohServer(IPAddress.Parse("8.8.8.8"), 443, "dns.google", "dns.google"),
-                new DohServer(IPAddress.Parse("8.8.4.4"), 443, "dns.google", "dns.google")
+                new DohServer(IPAddress.FromString("1.1.1.1"), 443, "one.one.one.one", "one.one.one.one"),
+                new DohServer(IPAddress.FromString("1.0.0.1"), 443, "one.one.one.one", "one.one.one.one"),
+                new DohServer(IPAddress.FromString("8.8.8.8"), 443, "dns.google", "dns.google"),
+                new DohServer(IPAddress.FromString("8.8.4.4"), 443, "dns.google", "dns.google")
             };
         }
     }
@@ -55,14 +54,14 @@ namespace CSharpAgent
             if (host == null) return false;
             if (NetPrimitives.IsIPv4Text(host))
             {
-                address = IPAddress.Parse(host);
-                return true;
+                address = IPAddress.FromString(host);
+                return address != null;
             }
             string name;
             if (DnsCodec.Normalize(host, out name) != NetError.Ok) return false;
             if (string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
             {
-                address = IPAddress.Loopback;
+                address = IPAddress.LocalHost(false);
                 return true;
             }
             if (_connector == null || _servers == null || _servers.Length == 0) return false;

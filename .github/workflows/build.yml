@@ -88,6 +88,36 @@ jobs:
           }
           Get-ChildItem dist, dist-debug
 
+      # The listing tests (tests/): the agent's own sources plus the tests compiled into one
+      # console runner, built and run for each CLR side on the x86 and x64 images - the same
+      # reference assemblies and switches as the images above. The runner prints the CLR it
+      # actually ran on: a machine without the .NET Framework 2.0 runtime (3.5) hosts the net2
+      # image on CLR 4, and the log says so instead of hiding it.
+      - name: Listing tests (tests/csharp-agent.tests.csproj)
+        shell: powershell
+        run: |
+          $sides  = @(@('net2','v2.0'), @('net4','v4.0'))
+          $arches = @(@('i386','x86'), @('x86_64','x64'))
+          $failed = @()
+          foreach ($s in $sides) {
+            $pkg = Get-ChildItem refasms -Directory -Filter "Microsoft.NetFramework.ReferenceAssemblies.$($s[0])0*" | Select-Object -First 1
+            $targets = Get-ChildItem "$($pkg.FullName)\build" -Filter '*.targets' | Select-Object -First 1
+            if (-not $targets) { Write-Error "no .targets under $($pkg.FullName)\build"; exit 1 }
+            $targets = $targets.FullName
+            foreach ($a in $arches) {
+              # OutputPath is relative to the project's own folder (tests/)
+              $out = "bin\$($a[1])-$($s[0])\"
+              msbuild tests/csharp-agent.tests.csproj -restore `
+                -p:Configuration=Release -p:Platform=$($a[1]) -p:TargetFrameworkVersion=$($s[1]) `
+                -nologo -verbosity:minimal "-p:CustomAfterMicrosoftCommonTargets=$targets" "-p:OutputPath=$out"
+              if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the test build $($s[0]) $($a[0])"; $failed += "$($s[0])-$($a[0]) build"; continue }
+              $log = (& "tests\$out\csharp-agent-tests.exe" 2>&1 | Out-String)
+              Write-Host $log
+              if ($LASTEXITCODE -ne 0 -or $log -notmatch 'CHECKS PASSED') { $failed += "$($s[0])-$($a[0])" }
+            }
+          }
+          if ($failed.Count -gt 0) { Write-Host "FAILED: $($failed -join ', ')"; exit 1 }
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

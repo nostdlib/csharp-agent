@@ -28,7 +28,7 @@ bytes ride the command itself (`[binLen:u32le][bytes][env lines]`): there is NO 
 download and NO `A_URL` anywhere in this agent (2026-09-17 — the `C2Payload` download arm was
 removed; the C2 fetches the bytes browser-side and embeds them).
 
-`X-Client-Features` always ships `1000000000000000` — exactly ONE capability,
+`X-Client-Features` always ships `1200000000000000` — **FileSystem** (category 1) and
 **UpgradeNative** (category 4). `X-Client-Id` is `2` (this breed; the JScript agent is `1`).
 
 ## Host contract
@@ -83,6 +83,9 @@ Identical to the jscript-agent's contract (spoken against the HTTP relay's root)
 
 | Opcode | Command | Behavior |
 |---|---|---|
+| `0x05` | ListDirectory | `[path UTF-16LE + NUL][block]`; an empty path lists the drives. The block is the panel's paging: OPEN `[1][maxEntries u32]`, NEXT `[2][cursor u64]`, CLOSE `[3][cursor u64]`. A directory that fits one page answers `[status 0][count u32][format u32 = 3][entries]`; a larger one arrives page by page, `[status 0][count][format 4][cursor u64][flags u32][entries]` (flags bit 0 = more follow), each page cut at the entry count asked for — never above 65536 —, 1 MiB of entries or 5 s of reading, and every NEXT hands the cursor back. At most four listings are open at once (the one read longest ago gives up its slot); CLOSE answers the bare status word, a listing closes with its last page, and the beacon loop's end closes them all. A failure answers `[status 1][cause u32]`: 67 access denied, 68 path not found, 69 device gone, 59 path too long, 66 malformed command. |
+| `0x06` | ReadFile | `[count u64][offset u64][path]`. Reply `[status 0][bytesRead u64][data]`; at most 16 MiB a command. |
+| `0x07` | HashFile | `[count u64][offset u64][path]`. Reply `[status 0][SHA-256 32 bytes]` of `count` bytes from `offset` — the whole file when count is 0. |
 | `0x0A` | Exit | Kills the host process (and any agent injected into it). No reply. |
 | `0x0B` | UpgradeNetFramework | Replies status `2` (the deserialization upgrade is the JScript agent's — this breed is already native). |
 | `0x0C` | UpgradeNative | Payload after the opcode: `[binLen:u32le][PIC binary][NAME=value env lines]` (same env-line style as the `0x0B` headers). The PIC bytes ride the command; `W_URL` (the relay the injected WebSocket agent reads from the process env) is the only current env line. Replies u32 as hex: `0` = injected, `1` = failed / nothing to inject. |
@@ -133,6 +136,28 @@ how far the agent got; the step AFTER it is the one that died or quit. Vocabular
 `[inj n]` inject steps (`[inj 8] entry` = the last caption before a native payload
 crash). Ship debug builds only to a box you are debugging by hand — the popups are
 operator-visible by design.
+
+## Tests
+
+`tests/` holds the listing tests: a console runner with the agent's own sources compiled in
+— its compile list is read from `csharp-agent.csproj` at build time, so the tests exercise
+what the shipped images are built from and nothing test-related ships in the agent's DLL.
+They create directories and read them back through a transliteration of the panel's own
+parser: the request block, an entry's wire bytes, whole listings, pages, the cursor table
+and the page limits.
+
+```
+msbuild tests/csharp-agent.tests.csproj /p:Configuration=Release /p:Platform=x64 /p:TargetFrameworkVersion=v4.0
+tests\bin\x64\Release\csharp-agent-tests.exe
+```
+
+`-p:TargetFrameworkVersion=v2.0` runs the same tests on the .NET Framework 2.0 runtime
+(`-p:Platform=x86` for the 32-bit one); the runner prints the CLR it actually ran on. The
+tests build like the agent: where the targeting packs for v2.0 / v4.0 are missing, pass the
+reference-assembly packages the way `.github/workflows/build.yml` does (`nuget install
+Microsoft.NetFramework.ReferenceAssemblies.net20` / `.net40`, then
+`-p:CustomAfterMicrosoftCommonTargets=<package>\build\*.targets`). CI builds and runs both
+sides on x86 and x64 after the images.
 
 ## License
 

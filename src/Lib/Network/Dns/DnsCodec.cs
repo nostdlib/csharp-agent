@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Net;
 using System.Text;
 
 namespace CSharpAgent
@@ -116,9 +115,8 @@ namespace CSharpAgent
             for (int i = 0; i < addressOwners.Count; i++)
             {
                 if (!owners.Contains(addressOwners[i])) continue;
-                byte[] raw = new byte[4];
-                Buffer.BlockCopy(message, addresses[i], raw, 0, 4);
-                address = new IPAddress(raw);
+                int where = addresses[i];
+                address = IPAddress.FromIPv4(((uint)message[where] << 24) | ((uint)message[where + 1] << 16) | ((uint)message[where + 2] << 8) | message[where + 3]);
                 return NetError.Ok;
             }
             return NetError.Refused;

@@ -77,6 +77,15 @@ namespace CSharpAgent
             Console.Write("\r\n");
         }
 
+        public static void Debug(string format, params object[] args)
+        {
+            if (ENABLE_LOGGING != 1) return;
+            WritePrefixAndTimestamp('6', 'D', 'B', 'G');
+            FormatBody(format, args);
+            WriteReset();
+            Console.Write("\r\n");
+        }
+
         public static void Warning(string format, params object[] args)
         {
             if (ENABLE_LOGGING != 1) return;

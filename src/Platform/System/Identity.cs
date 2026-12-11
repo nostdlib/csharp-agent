@@ -9,7 +9,8 @@ namespace CSharpAgent
     // ships, so an upgrade takeover keeps ONE stable agent row: the UUID is the same MachineGuid
     // the JScript agent reads, and every field is derived the same way. The differences from
     // the JScript agent are exactly two: X-Client-Id is 2 (this breed) and
-    // X-Client-Features carries ONLY the UpgradeNative bit (category 4 → 1000000000000000).
+    // X-Client-Features carries the FileSystem and UpgradeNative bits (categories 1 and 4
+    // -> 1200000000000000) where the JScript agent carries only its upgrade arm.
     internal static class Identity
     {
         internal const int CategoryFileSystem = 1;   

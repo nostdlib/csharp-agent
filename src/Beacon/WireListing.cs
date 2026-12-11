@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace CSharpAgent
 {
@@ -9,37 +8,20 @@ namespace CSharpAgent
         UnixSeconds = 1
     }
 
+    // The compact directory-listing wire encoder: [count:u32][formatWord:u32 = 3], then per
+    // entry [attrs:u8][size: LEB128 u64][creationTime:u32 unix-seconds][lastModifiedTime:u32
+    // unix-seconds](+ [volumeSerial:u32] for drive entries only)[nameLen:u16][name: WTF-8] - the
+    // fixed-shape metadata first, the variable-length name last. The dispatch prepends the
+    // status word. A directory too big for one reply goes out page by page instead
+    // (PagedListing), through the same AppendEntry - a page's entry bytes are this frame's.
     internal static class WireListing
     {
         internal const uint LISTING_FORMAT_WORD = 3;
         internal const int HeaderSize = 8;
         internal const int MaxNameUnits = 255;
         internal const int MaxNameBytes = MaxNameUnits * 4;
-        internal static byte[] Encode(List<DirectoryEntry> entries, ListingTimeEncoding enc)
-        {
-            long total = HeaderSize;
-            for (var i = 0; i < entries.Count; i++)
-            {
-                if (!AccumulateEntrySize(entries[i], ref total))
-                    return null;
-            }
-
-            var buffer = new byte[(int)total];
-            var offset = HeaderSize;
-
-            for (var i = 0; i < entries.Count; i++)
-            {
-                if (!AppendEntry(buffer, ref offset, (int)total, entries[i], enc))
-                    return null;
-            }
-            if (offset != total)
-                return null;   // pass drift — refuse to ship
-
-            WireListing.StoreU32(buffer, 0, (uint)entries.Count);
-            WireListing.StoreU32(buffer, 4, LISTING_FORMAT_WORD);
-            return buffer;
-        }
-
+        // Every entry fits this many bytes: the widest name plus the fixed-shape fields.
+        internal const int MaxEntryWireSize = MaxNameBytes + 32;
         internal static uint ToUnixSeconds(ulong raw, ListingTimeEncoding enc)
         {
             if (raw == 0)
@@ -123,17 +105,8 @@ namespace CSharpAgent
             return 1 + VarintLength(entry.Size) + 4 + 4 + (entry.IsDrive ? 4 : 0) + 2 + nameBytes;
         }
 
-        private static bool AccumulateEntrySize(DirectoryEntry entry, ref long total)
-        {
-            var entrySize = (long)EntryWireSize(entry, Wtf8Length(CapName(entry.Name)));
-
-            if (total + entrySize < total || total + entrySize > int.MaxValue)
-                return false;
-            total += entrySize;
-            return true;
-        }
-
-        private static bool AppendEntry(byte[] buffer, ref int offset, int limit, DirectoryEntry entry, ListingTimeEncoding enc)
+        // Writes nothing unless the WHOLE entry fits [offset, limit).
+        internal static bool AppendEntry(byte[] buffer, ref int offset, int limit, DirectoryEntry entry, ListingTimeEncoding enc)
         {
             var staged = new byte[MaxNameBytes];
             var nameBytes = ToWtf8(CapName(entry.Name), staged, 0);
@@ -160,48 +133,6 @@ namespace CSharpAgent
                 buffer[offset + i] = staged[i];
             offset += nameBytes;
             return true;
-        }
-
-        private static int Wtf8Length(string input)
-        {
-            var inputIndex = 0;
-            var length = 0;
-
-            while (inputIndex < input.Length)
-            {
-                var unit = input[inputIndex];
-
-                var isPair = unit >= 0xD800 && unit <= 0xDBFF
-                             && inputIndex + 1 < input.Length
-                             && input[inputIndex + 1] >= 0xDC00 && input[inputIndex + 1] <= 0xDFFF;
-
-                if (isPair)
-                {
-                    length += 4;
-                    inputIndex += 2;
-                }
-                else if (unit >= 0xD800 && unit <= 0xDFFF)
-                {
-                    length += 3;   // unpaired surrogate — ToWtf8's inline branch
-                    inputIndex++;
-                }
-                else if (unit < 0x80)
-                {
-                    length += 1;
-                    inputIndex++;
-                }
-                else if (unit < 0x800)
-                {
-                    length += 2;
-                    inputIndex++;
-                }
-                else
-                {
-                    length += 3;
-                    inputIndex++;
-                }
-            }
-            return length;
         }
 
         public static int ToWtf8(string input, byte[] output, int outputIndex)
