@@ -9,7 +9,7 @@ namespace CSharpAgent
     {
         private const int MaxInformational = 10;
 
-        private HttpUrl _url;
+        private string _host;
         private IByteChannel _channel;
         private HttpReader _reader;
         private HttpBody _body;
@@ -40,7 +40,21 @@ namespace CSharpAgent
             code = connector.Connect(address, parsed.Port, parsed.TlsServerName(), budget.RemainingMs(), out channel);
             if (code != NetError.Ok) return code;
             HttpClient created = new HttpClient();
-            created._url = parsed;
+            created._host = parsed.HostHeaderValue();
+            created._channel = channel;
+            created._reader = new HttpReader(channel);
+            created._stage = 1;
+            client = created;
+            return NetError.Ok;
+        }
+
+        internal static NetError FromChannel(IByteChannel channel, string authority, out HttpClient client)
+        {
+            client = null;
+            if (channel == null) return NetError.Malformed;
+            if (!HttpUrl.IsHostHeaderValue(authority)) return NetError.Malformed;
+            HttpClient created = new HttpClient();
+            created._host = authority;
             created._channel = channel;
             created._reader = new HttpReader(channel);
             created._stage = 1;
@@ -67,7 +81,7 @@ namespace CSharpAgent
             head.Append(' ');
             head.Append(path);
             head.Append(" HTTP/1.1\r\nHost: ");
-            head.Append(_url.HostHeaderValue());
+            head.Append(_host);
             head.Append("\r\n");
             if (headers != null) headers.AppendTo(head);
             if (body != null)

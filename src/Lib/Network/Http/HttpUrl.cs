@@ -94,7 +94,17 @@ namespace CSharpAgent
             return NetError.Ok;
         }
 
-        private static bool IsHostAcceptable(string host)
+        internal static bool IsHostHeaderValue(string text)
+        {
+            if (text == null || !IsPrintableAsciiExceptSpace(text)) return false;
+            int colon = text.LastIndexOf(':');
+            string host = colon >= 0 ? text.Substring(0, colon) : text;
+            int port;
+            if (colon >= 0 && ParsePort(text.Substring(colon + 1), out port) != NetError.Ok) return false;
+            return IsHostAcceptable(host);
+        }
+
+        internal static bool IsHostAcceptable(string host)
         {
             if (host.Length == 0) return false;
             if (host[host.Length - 1] == '.') host = host.Substring(0, host.Length - 1);
