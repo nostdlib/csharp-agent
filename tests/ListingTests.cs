@@ -53,7 +53,7 @@ namespace CSharpAgentTests
         {
             CSharpAgent.ListingRequest request;
             byte[] bare = Encoding.Unicode.GetBytes("C:\\Windows\0");
-            TestProgram.Check(!CSharpAgent.PagedListing.ParseRequest(bare, 0, bare.Length, out request), "a request without a block is malformed");
+            TestProgram.Check(CSharpAgent.PagedListing.ParseRequest(bare, 0, bare.Length, out request), "a bare path parses - the legacy whole-directory request (no block)");
             TestProgram.Eq((CSharpAgent.ListingBlock)0, request.Block, "...and names no block");
 
             byte[] shortOpen = Concat(bare, new byte[] { 0x01, 0x00, 0x00 });
@@ -211,6 +211,13 @@ namespace CSharpAgentTests
                 TestProgram.Eq(Names(fx.TruthNames(fx.Root)), Names(reply.Entries), "the entries are the operating system's, \".\" and \"..\" aside");
                 TestProgram.BytesEq(U32(6), Slice(Body(frame), 0, 4), "the frame carries the count");
                 TestProgram.BytesEq(U32(3), Slice(Body(frame), 4, 4), "and format word 3");
+
+                // the legacy bare path (no block) answers the same whole listing
+                PanelListing.Reply legacy = Read(Dispatch(PanelWire.ListCommandRaw(path, new byte[0], Corr)));
+                TestProgram.Eq(0u, legacy.Status, "a request without a block: status 0 - the legacy whole-directory listing");
+                TestProgram.Check(legacy.IsWhole && !legacy.IsPage, "...as the whole listing (format word 3)");
+                TestProgram.Eq(6u, legacy.Count, "...with the same entries");
+                TestProgram.Eq(Names(reply.Entries), Names(legacy.Entries), "...exactly the OPEN's entries");
             }
         }
 
@@ -414,7 +421,6 @@ namespace CSharpAgentTests
             using (TestProgram.Fixture fx = TestProgram.Fixture.Create())
             {
                 fx.FileOf("f.txt", 0);
-                Refused(Read(Dispatch(PanelWire.ListCommandRaw(fx.Root, new byte[0], Corr))), 66, "a listing request without a block");
                 Refused(Read(Dispatch(PanelWire.ListCommandRaw(fx.Root, new byte[] { 0x01, 0x00, 0x00, 0x00 }, Corr))), 66, "an OPEN block a byte short");
                 Refused(Read(Dispatch(PanelWire.ListCommandRaw(fx.Root, new byte[] { 0x02, 1, 2, 3, 4, 5, 6, 7 }, Corr))), 66, "a NEXT block a byte short");
                 Refused(Read(Dispatch(PanelWire.ListCommandRaw(fx.Root, new byte[] { 0x09, 0, 0, 0, 0 }, Corr))), 66, "an unknown block tag");
