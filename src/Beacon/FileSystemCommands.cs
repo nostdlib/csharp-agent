@@ -36,6 +36,24 @@ namespace CSharpAgent
             if (path == null)
                 return Refuse(FsErrorCode.PathTooLong, out body);
 
+            // Block 0 = no block
+            if (request.Block == (ListingBlock)0)
+            {
+                ListingCursors.Listing wholeListing = ListingCursors.Default.Open(path, uint.MaxValue);
+                if (wholeListing == null)
+                    return Refuse(FsErrorCode.CauseOf(ListingCursors.Default.LastOpenStatus, FsErrorCode.OpenFailed), out body);
+                ListingPage wholePage;
+                uint wholeStatus;
+                byte[] wholeFrame = PagedListing.WritePage(wholeListing, PagedListing.NoPageLimits, out wholePage, out wholeStatus);
+                ListingCursors.Default.Close(wholeListing.Cursor);
+                if (wholeFrame == null)
+                    return Refuse(FsErrorCode.CauseOf(wholeStatus, FsErrorCode.ReadFailed), out body);
+                if (wholePage.HasMore)
+                    return Refuse(FsErrorCode.ReadFailed, out body);
+                body = PagedListing.CompactToWholeListing(wholeFrame);
+                return 0;
+            }
+
             ListingCursors cursors = ListingCursors.Default;
             ListingCursors.Listing listing;
             if (request.Block == ListingBlock.Open)

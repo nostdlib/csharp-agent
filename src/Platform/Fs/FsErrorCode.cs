@@ -1,8 +1,5 @@
 namespace CSharpAgent
 {
-    // The cause a refused listing answers with, in the error-detail tail [status 1][cause u32]:
-    // the C2's platform-independent vocabulary. The agent classifies its own NTSTATUS here,
-    // so the panel never keeps per-OS code tables.
     internal static class FsErrorCode
     {
         internal const uint OpenFailed = 50;        // the directory could not be opened, for no reason below

@@ -3,10 +3,8 @@ using System.IO;
 
 namespace CSharpAgent
 {
-    // What a ListDirectory request asks for: the one-byte block after its path's terminator.
     internal enum ListingBlock : byte
     {
-        None = 0,  // the request carries no readable block
         Open = 1,  // start a listing: [1][maxEntries:u32 LE]
         Next = 2,  // continue a listing: [2][cursor:u64 LE]
         Close = 3  // release a listing: [3][cursor:u64 LE]
@@ -42,17 +40,6 @@ namespace CSharpAgent
         internal bool HasMore; // the directory did NOT end inside the page
     }
 
-    // A directory too big for one reply is listed PAGE by PAGE. The request carries a
-    // one-byte block after its path - OPEN a listing and answer its first page, NEXT
-    // continue a listing by its cursor, CLOSE release one - and a page is
-    // [count:u32][formatWord:u32 = 4][cursor:u64][flags:u32][entry...]: the cursor names the
-    // listing on the next request and flags bit 0 says more entries follow. A page stops at
-    // the entry count the C2 asked for, its byte ceiling, or a time budget - whichever comes
-    // first after at least one entry, so a slow medium never outruns the reply and a listing
-    // always advances. A page cut at its entry limit cannot know whether the directory ended:
-    // a listing that fills its last page exactly is ended by one more, empty, page. A
-    // directory that ENDS inside the OPEN's own page answers as the whole listing instead
-    // (format word 3, WireListing's frame), so nothing streams for an ordinary folder.
     internal static class PagedListing
     {
         internal const uint PageFormatWord = 4;
@@ -67,12 +54,16 @@ namespace CSharpAgent
         internal const int DefaultMaxPageBytes = 1024 * 1024;
         internal const uint DefaultTimeBudgetMs = 5000;
 
-        // The block that follows a ListDirectory request's path. True when the request names
-        // a block it fully carries; false when it carries none, too few bytes for the one it
-        // names, or an unknown tag - the command is malformed (request.Block says which).
+        internal static readonly ListingLimits NoPageLimits = new ListingLimits(uint.MaxValue)
+        {
+            MaxPageBytes = int.MaxValue,
+            TimeBudgetMs = uint.MaxValue
+        };
+
+
         internal static bool ParseRequest(byte[] bytes, int offset, int length, out ListingRequest request)
         {
-            request.Block = ListingBlock.None;
+            request.Block = (ListingBlock)0;
             request.MaxEntries = 0;
             request.Cursor = 0;
             if (offset < 0 || length < 0)
@@ -83,11 +74,14 @@ namespace CSharpAgent
             while ((units + 1) * 2 <= length && (bytes[offset + units * 2] | bytes[offset + units * 2 + 1]) != 0)
                 units++;
             int pathBytes = (units + 1) * 2;
-            if (pathBytes > length || length - pathBytes < 1)
+            if (pathBytes > length)
                 return false;
 
             int block = offset + pathBytes;
             int blockLength = length - pathBytes;
+            if (blockLength < 1)
+                return true; // the payload ends at the terminator
+                
             switch (bytes[block])
             {
                 case (byte)ListingBlock.Open:
@@ -121,10 +115,6 @@ namespace CSharpAgent
             return entry.Name == "." || entry.Name == "..";
         }
 
-        // Reads the next page of a listing straight from its iterator: the page frame
-        // (header + entries), or null with errorStatus when the read failed - nothing is
-        // answered from a page that failed, a listing is never a truncated success. The
-        // caller closes the listing then: its iterator may sit on a volume that is gone.
         internal static byte[] WritePage(ListingCursors.Listing listing, ListingLimits limits, out ListingPage page, out uint errorStatus)
         {
             page = new ListingPage();
@@ -161,8 +151,7 @@ namespace CSharpAgent
                 stream.Write(scratch, 0, written);
                 entryBytes += written;
                 count++;
-                // A page always holds at least one entry, however slow the directory or long
-                // the name - only then do the limits cut it.
+
                 if (count >= limits.MaxEntries || entryBytes >= limits.MaxPageBytes
                     || (uint)(Environment.TickCount - started) >= limits.TimeBudgetMs)
                     break;
@@ -178,9 +167,6 @@ namespace CSharpAgent
             return frame;
         }
 
-        // A page that ended the directory IS the whole listing: [count][format 3][entries] -
-        // the frame every reader of a complete listing parses (the entries are already that
-        // frame's). The cursor and flags drop out.
         internal static byte[] CompactToWholeListing(byte[] page)
         {
             int entries = page.Length - HeaderSize;

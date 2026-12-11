@@ -288,13 +288,18 @@ namespace CSharpAgent
                     return body == null ? Reply(1, corrId) : ReplyWithBody(0, corrId, body);
                 }
 
+#if DEBUG
                 catch (Exception ex)
                 {
-#if DEBUG
                     Logger.Error("[exit] fs 0x0{0} threw {1}", command[0], Diag.Describe(ex));
-#endif
                     return Reply(1, corrId);
                 }
+#else
+                catch (Exception)
+                {
+                    return Reply(1, corrId);
+                }
+#endif
             }
             return Reply(2, corrId);
         }
