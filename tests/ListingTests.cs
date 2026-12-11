@@ -54,7 +54,7 @@ namespace CSharpAgentTests
             CSharpAgent.ListingRequest request;
             byte[] bare = Encoding.Unicode.GetBytes("C:\\Windows\0");
             TestProgram.Check(!CSharpAgent.PagedListing.ParseRequest(bare, 0, bare.Length, out request), "a request without a block is malformed");
-            TestProgram.Eq(CSharpAgent.ListingBlock.None, request.Block, "...and names no block");
+            TestProgram.Eq((CSharpAgent.ListingBlock)0, request.Block, "...and names no block");
 
             byte[] shortOpen = Concat(bare, new byte[] { 0x01, 0x00, 0x00 });
             TestProgram.Check(!CSharpAgent.PagedListing.ParseRequest(shortOpen, 0, shortOpen.Length, out request), "an OPEN block shorter than its entry count is malformed");
