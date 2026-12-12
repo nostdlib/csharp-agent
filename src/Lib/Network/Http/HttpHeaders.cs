@@ -38,6 +38,17 @@ namespace CSharpAgent
             return null;
         }
 
+        internal string Joined(string name)
+        {
+            string joined = null;
+            for (int i = 0; i < _lines.Count; i++)
+            {
+                if (!string.Equals(_lines[i][0], name, StringComparison.OrdinalIgnoreCase)) continue;
+                joined = joined == null ? _lines[i][1] : joined + ", " + _lines[i][1];
+            }
+            return joined;
+        }
+
         internal void AppendTo(StringBuilder builder)
         {
             for (int i = 0; i < _lines.Count; i++)

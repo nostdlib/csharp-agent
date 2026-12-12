@@ -59,11 +59,20 @@ namespace CSharpAgent
             return NetError.Ok;
         }
 
-        internal static void RandomBytes(byte[] buffer)
+        internal static bool TryRandomBytes(byte[] buffer)
         {
-            if (buffer.Length == 0) return;
-            RandomNumberGenerator generator = RandomNumberGenerator.Create();
-            generator.GetBytes(buffer);
+            if (buffer.Length == 0) return true;
+            try
+            {
+                RandomNumberGenerator generator = RandomNumberGenerator.Create();
+                if (generator == null) return false;
+                generator.GetBytes(buffer);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         internal static bool IsIPv4Text(string text)

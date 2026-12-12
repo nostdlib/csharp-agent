@@ -65,16 +65,7 @@ namespace CSharpAgent
         internal NetError SendRequest(string method, string path, byte[] body, HttpHeaders headers, int timeoutMs)
         {
             if (_stage != 1) return NetError.Closed;
-            if (!HttpHeaders.IsToken(method)) return NetError.Malformed;
-            if (path == null || path.Length == 0 || path[0] != '/' || path.Length > HttpUrl.MaxPathLength || !HttpUrl.IsPathText(path)) return NetError.Malformed;
-            if (headers != null)
-            {
-                for (int i = 0; i < headers.Count(); i++)
-                {
-                    string[] line = headers.At(i);
-                    if (!HttpHeaders.IsToken(line[0]) || HttpHeaders.IsManaged(line[0]) || !HttpHeaders.IsRequestValue(line[1])) return NetError.Malformed;
-                }
-            }
+            if (!HttpHeaders.IsToken(method) || !IsPath(path) || !AreHeaders(headers)) return NetError.Malformed;
 
             StringBuilder head = new StringBuilder();
             head.Append(method);
@@ -102,6 +93,37 @@ namespace CSharpAgent
                 code = _channel.Write(body, 0, body.Length, budget.RemainingMs());
                 if (code != NetError.Ok) return Fail(code);
             }
+            _stage = 2;
+            return NetError.Ok;
+        }
+
+        internal NetError SendUpgrade(string path, HttpHeaders headers, int timeoutMs)
+        {
+            if (_stage != 1) return NetError.Closed;
+            int upgrades = 0;
+            if (headers != null)
+            {
+                for (int i = 0; i < headers.Count(); i++)
+                {
+                    if (string.Equals(headers.At(i)[0], "Upgrade", StringComparison.OrdinalIgnoreCase)) upgrades++;
+                }
+            }
+            if (upgrades != 1 || !IsPath(path) || !AreHeaders(headers)) return NetError.Malformed;
+
+            StringBuilder head = new StringBuilder();
+            head.Append("GET ");
+            head.Append(path);
+            head.Append(" HTTP/1.1\r\nHost: ");
+            head.Append(_host);
+            head.Append("\r\n");
+            headers.AppendTo(head);
+            head.Append("Connection: Upgrade\r\n\r\n");
+
+            Deadline budget = Deadline.FromNow(timeoutMs);
+            byte[] bytes = Encoding.ASCII.GetBytes(head.ToString());
+            _method = "GET";
+            NetError code = _channel.Write(bytes, 0, bytes.Length, budget.RemainingMs());
+            if (code != NetError.Ok) return Fail(code);
             _stage = 2;
             return NetError.Ok;
         }
@@ -202,6 +224,22 @@ namespace CSharpAgent
                 if (c < '0' || c > '9') return false;
                 if (length > 922337203685477579L) return false;
                 length = length * 10 + (c - '0');
+            }
+            return true;
+        }
+
+        private static bool IsPath(string path)
+        {
+            return path != null && path.Length > 0 && path[0] == '/' && path.Length <= HttpUrl.MaxPathLength && HttpUrl.IsPathText(path);
+        }
+
+        internal static bool AreHeaders(HttpHeaders headers)
+        {
+            if (headers == null) return true;
+            for (int i = 0; i < headers.Count(); i++)
+            {
+                string[] line = headers.At(i);
+                if (!HttpHeaders.IsToken(line[0]) || HttpHeaders.IsManaged(line[0]) || !HttpHeaders.IsRequestValue(line[1])) return false;
             }
             return true;
         }
