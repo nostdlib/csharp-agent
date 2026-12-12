@@ -116,10 +116,19 @@ namespace CSharpAgent
             {
                 if (!owners.Contains(addressOwners[i])) continue;
                 int where = addresses[i];
-                address = IPAddress.FromIPv4(((uint)message[where] << 24) | ((uint)message[where + 1] << 16) | ((uint)message[where + 2] << 8) | message[where + 3]);
+                uint value = NetPrimitives.ReadUInt32(message, where);
+                if (!IsCallable(value)) continue;
+                address = IPAddress.FromIPv4(value);
                 return NetError.Ok;
             }
             return NetError.Refused;
+        }
+
+        private static bool IsCallable(uint value)
+        {
+            uint first = value >> 24;
+            uint second = (value >> 16) & 0xFF;
+            return first != 0 && first != 127 && first < 224 && (first != 169 || second != 254);
         }
 
         internal static NetError Normalize(string name, out string host)

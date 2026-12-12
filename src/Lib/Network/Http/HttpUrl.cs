@@ -20,7 +20,7 @@ namespace CSharpAgent
         internal string TlsServerName()
         {
             if (!IsSecure()) return null;
-            return NetPrimitives.IsIPv4Text(Host) ? "" : Host;
+            return NetPrimitives.IsIPv4Text(Host) ? "" : Host.ToLowerInvariant();
         }
 
         internal string HostHeaderValue()

@@ -107,7 +107,7 @@ namespace CSharpAgent
             if (client.SendRequest("POST", DohServer.QueryPath, query, headers, budget.RemainingMs()) != NetError.Ok) return false;
             HttpResponse response;
             if (client.ReadResponse(budget.RemainingMs(), out response) != NetError.Ok) return false;
-            if (response.StatusCode != 200) return false;
+            if (response.StatusCode < 200 || response.StatusCode >= 300) return false;
             byte[] body;
             if (client.ReadAll(DnsCodec.MaxMessageBytes, budget.RemainingMs(), out body) != NetError.Ok) return false;
             return DnsCodec.ParseResponse(body, name, out address) == NetError.Ok;

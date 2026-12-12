@@ -38,6 +38,7 @@ namespace CSharpAgent
             IByteChannel channel;
             code = connector.Connect(address, parsed.Port, parsed.TlsServerName(), budget.RemainingMs(), out channel);
             if (code != NetError.Ok) return code;
+            if (channel == null) return NetError.TransportFailed;
             HttpClient created = new HttpClient();
             created._host = parsed.HostHeaderValue();
             created._channel = channel;
