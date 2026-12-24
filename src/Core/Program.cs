@@ -59,9 +59,9 @@ namespace CSharpAgent
             }
 
             // This is the host's interface thread when the chain loaded us, and Run never returns
-            // it: the host's windows are about to hang for good. Ghosting goes off first - the
-            // hung window's ghost is an unowned window with a taskbar button (HostWindow). The
-            // switch is made outside the log's guard: a plain build parks the thread just the same.
+            // it: once the native upgrade rides it too, its windows pump nothing for good. Ghosting
+            // goes off first - a window that stopped pumping is ghosted, and its ghost is an unowned
+            // window with a taskbar button (HostWindow). The switch stays outside the log's guard.
             bool ghostingOff = HostWindow.DisableGhosting();
 #if DEBUG
             Logger.Info("[host] window ghosting {0}", ghostingOff ? "off" : "left on - user32 did not answer");

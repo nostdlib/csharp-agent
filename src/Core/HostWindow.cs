@@ -2,24 +2,13 @@ using System;
 
 namespace CSharpAgent
 {
-    // What this agent does about the window of the HOST it was loaded into.
-    //
-    // Loaded by the 0x0B UpgradeNetFramework chain it runs on the host's own thread - mshta's
-    // interface thread - and Beacon.Run never gives that thread back: from the first dial on it
-    // pumps no message, and every window it owns is hung for the rest of the process's life. The
-    // JScript host master parks mshta's window off-screen and keeps it out of the taskbar (an
-    // owned window without the taskbar style). A hung window loses that: seconds after the
-    // thread stops pumping, Windows answers it with a GHOST - dwm.exe's own copy of the window,
-    // same rectangle, titled with the document's URL or path - and the ghost is an UNOWNED
-    // window, so it owns a taskbar button however well the original was hidden. The ghost is
-    // what puts the host back on the victim's taskbar after the .NET inject. The native upgrade
-    // that may follow changes nothing here: the PIC agent rides this same thread.
-    //
-    // DisableProcessWindowsGhosting switches ghosting off for the whole process, and it is
-    // called at the last moment before the thread parks. It only sets a flag in the window
-    // manager's bookkeeping of the process - no window, no message, nothing to wait for - and a
-    // process whose windows never hang loses nothing by it. The parked window itself is left
-    // exactly where the host master put it.
+    // The host's window. The 0x0B chain runs this agent on the host's own thread (mshta's
+    // interface thread) and never gives it back: the native inject puts the PIC agent's native
+    // loop on it, and a window whose thread stopped pumping is GHOSTED by Windows - dwm.exe's
+    // UNOWNED copy of it, owning a taskbar button however well the original was hidden (the
+    // .NET inject alone leaves the window answering). DisableProcessWindowsGhosting switches
+    // that off for the whole process; called at the last moment before the thread parks, it
+    // only sets a flag - the parked window stays where the host master put it.
     internal static class HostWindow
     {
         private static int _ghostingDisabled;
