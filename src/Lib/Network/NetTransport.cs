@@ -42,5 +42,16 @@ namespace CSharpAgent
             int left = unchecked(_end - Environment.TickCount);
             return left < 0 ? 0 : left;
         }
+
+        internal int Bound(int wishMs)
+        {
+            int left = RemainingMs();
+            return left < wishMs ? left : wishMs;
+        }
+
+        internal static int Bound(int wishMs, Deadline? deadline)
+        {
+            return deadline == null ? wishMs : deadline.Value.Bound(wishMs);
+        }
     }
 }

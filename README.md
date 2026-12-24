@@ -69,6 +69,14 @@ keeps ONE agent row:
   dispatch — the JScript agent underneath resumes its own loop. The panel infers how the
   hand-over ended from what follows; this agent owes the `0x0B` command no reply and sends
   none: every frame it writes answers a command.
+- **The host's window is not ghosted.** `Run` alone leaves the host window still answering (the
+  CLR's wait on that apartment thread takes a sent message); `UpgradeNative` is what stops the
+  pump for good, because the PIC agent's loop runs natively on the same thread. Windows answers
+  a window whose thread stopped pumping with a *ghost* — `dwm.exe`'s own copy of the window, and
+  an UNOWNED one, so it owns a taskbar button however well the original was hidden (mshta's host
+  master parks the window off-screen and takes it out of the taskbar). So right before the
+  session loop parks the thread the agent calls `user32!DisableProcessWindowsGhosting` for the
+  whole process (`HostWindow`): no ghost, no button, through the native inject too.
 - **The injected agent rides the same process.** `UpgradeNative` injects the delivered PIC
   (embedded in the command) into the current process; the agent therefore STAYS resident
   afterwards (exiting would kill the injected agent). `Exit` (`0x0A`) is the explicit operator

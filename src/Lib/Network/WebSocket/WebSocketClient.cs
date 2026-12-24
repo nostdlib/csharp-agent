@@ -10,21 +10,16 @@ namespace CSharpAgent
         private IByteChannel _channel;
         private byte[] _unread;
         private int _unreadAt;
-        internal int CloseStatus = -1;
-        internal string CloseReason;
 
         private WebSocketClient()
         {
         }
 
         /// <summary>Dial the listener at <paramref name="url"/> and complete the opening
-        /// handshake. An address literal, or a loopback name, is dialled directly; a NAME goes
-        /// through the dial sequence (<see cref="DialPlan"/>): the baked edge addresses first,
-        /// the resolver after, ONE pass under one clock of <paramref name="timeoutMs"/>
-        /// milliseconds (0 = no clock). <paramref name="memory"/> carries what this process
-        /// remembers about the listener between its dials (optional). The identity headers ride
-        /// the upgrade request of every attempt, the listener's name riding each dial exactly
-        /// as it rides a dial to a resolved address.</summary>
+        /// handshake. An address literal or a loopback name is dialled directly; a NAME goes
+        /// through the dial sequence (<see cref="DialPlan"/>) under one clock of
+        /// <paramref name="timeoutMs"/> milliseconds (0 = no clock). The identity headers ride
+        /// the upgrade request of every attempt.</summary>
         internal static NetError Connect(string url, IConnector connector, INameResolver resolver, HttpHeaders headers,
             DialMemory memory, int timeoutMs, out WebSocketClient client)
         {
@@ -54,7 +49,7 @@ namespace CSharpAgent
             request.Add("Sec-WebSocket-Key", key);
             request.Add("Sec-WebSocket-Version", "13");
 
-            DialPlan.Budget budget = timeoutMs > 0 ? DialPlan.Budget.FromNow(timeoutMs) : null;
+            Deadline? budget = timeoutMs > 0 ? Deadline.FromNow(timeoutMs) : (Deadline?)null;
             WebSocketClient made = null;
             NetError code;
             IPAddress literal = IPAddress.FromString(parsed.Host);
@@ -91,23 +86,22 @@ namespace CSharpAgent
         }
 
         /// <summary>The name's resolution wait: the clock's remainder, or none without a clock.</summary>
-        private static int Remaining(DialPlan.Budget budget)
+        private static int Remaining(Deadline? budget)
         {
-            return budget != null ? budget.RemainingMs() : int.MaxValue;
+            return budget != null ? budget.Value.RemainingMs() : int.MaxValue;
         }
 
         /// <summary>One attempt to reach <paramref name="target"/> through <paramref name="address"/>:
         /// connect, send the upgrade, read its answer. An edge address gets the edge waits, a
-        /// resolved one the resolved waits, each never more than the dial's clock leaves; a
-        /// clock with nothing left ends the attempt before anything is sent. Returns
+        /// resolved one the resolved waits, each never more than the dial's clock leaves. Returns
         /// <see cref="NetError.Refused"/> when the address gave a COMPLETE answer that was not
         /// the upgrade.</summary>
         private static NetError DialAddress(HttpUrl target, IPAddress address, bool isEdge, HttpHeaders request,
-            IConnector connector, DialPlan.Budget budget, out WebSocketClient client)
+            IConnector connector, Deadline? budget, out WebSocketClient client)
         {
             client = null;
-            int connectMs = DialPlan.Bound(isEdge ? DialPlan.EdgeConnectMs : DialPlan.ResolvedConnectMs, budget);
-            int readMs = DialPlan.Bound(isEdge ? DialPlan.EdgeReadMs : DialPlan.ResolvedHandshakeMs, budget);
+            int connectMs = Deadline.Bound(isEdge ? DialPlan.EdgeConnectMs : DialPlan.ResolvedConnectMs, budget);
+            int readMs = Deadline.Bound(isEdge ? DialPlan.EdgeReadMs : DialPlan.ResolvedHandshakeMs, budget);
             if (connectMs == 0 || readMs == 0) return NetError.Timeout;
             HttpClient http;
             NetError code = HttpClient.OpenAt(target, connector, address, connectMs, readMs, out http);
@@ -124,8 +118,7 @@ namespace CSharpAgent
                 || response.Headers.Get("Sec-WebSocket-Extensions") != null)
             {
 #if DEBUG
-                // What the address answered, for the log a field run reads: a refusal, an
-                // error page and a captive portal all look alike one layer up.
+                // A refusal, an error page and a captive portal all look alike one layer up.
                 Logger.Debug("[dial] {0} answered {1} - not the upgrade", address.ToString(), response.StatusCode);
 #endif
                 http.Close();
@@ -183,7 +176,6 @@ namespace CSharpAgent
                     if (opcode == WebSocketFrame.OpcodeClose)
                     {
                         if (length == 1) return Fail(NetError.Malformed);
-                        NoteClose(control);
                         WriteFrame(WebSocketFrame.OpcodeClose, control, IsCloseCode(control) ? control.Length : 0, budget.RemainingMs());
                         return Fail(NetError.Closed);
                     }
@@ -302,19 +294,6 @@ namespace CSharpAgent
             byte[] bigger = new byte[size];
             Buffer.BlockCopy(data, 0, bigger, 0, filled);
             return bigger;
-        }
-
-        private void NoteClose(byte[] payload)
-        {
-            if (payload.Length < 2) return;
-            CloseStatus = BinaryReader.ReadU16BE(payload, 0);
-            char[] reason = new char[payload.Length - 2];
-            for (int i = 0; i < reason.Length; i++)
-            {
-                byte b = payload[2 + i];
-                reason[i] = b >= 0x20 && b <= 0x7E ? (char)b : '?';
-            }
-            CloseReason = new string(reason);
         }
 
         private static bool IsCloseCode(byte[] payload)

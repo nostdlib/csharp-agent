@@ -117,9 +117,16 @@ namespace CSharpAgent
 
         /// <summary>True when the value is a legal request-header value for the agent's own
         /// HTTP stack (HttpHeaders.IsValue): no control char except tab, no DEL.</summary>
-        private static bool WireSafe(string value)
+        public static bool WireSafe(string value)
         {
             return HttpHeaders.IsValue(value);
+        }
+
+        public static bool WireSafe(char value)
+        {
+            var b = value & 0xFF;
+            if ((b < 0x20 && b != 0x09) || b == 0x7F) return false;
+            return true;
         }
 
         /// <summary>Appends an OPTIONAL identity header only when its detection produced a

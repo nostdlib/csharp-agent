@@ -332,7 +332,7 @@ namespace CSharpAgentTests
             r.SleepMs = 60;
             // 150 ms of clock against attempts of 60 ms: the third attempt is the last the
             // clock can begin, and it has run out by the time that attempt answered.
-            DialPlan.Budget budget = DialPlan.Budget.FromNow(150);
+            Deadline budget = Deadline.FromNow(150);
 
             NetError code = DialPlan.Run(Name, Edges, new DialMemory(), budget, new DialTrace(), r.DialWith(), r.ResolveWith());
 
@@ -343,23 +343,23 @@ namespace CSharpAgentTests
 
         internal static void TheClockCutsEachWaitToWhatIsLeft()
         {
-            DialPlan.Budget roomy = DialPlan.Budget.FromNow(60000);
+            Deadline roomy = Deadline.FromNow(60000);
             TestProgram.Eq(DialPlan.EdgeConnectMs, roomy.Bound(DialPlan.EdgeConnectMs), "a roomy clock leaves the connect wait whole");
             TestProgram.Eq(DialPlan.ResolvedHandshakeMs, roomy.Bound(DialPlan.ResolvedHandshakeMs), "and the answer wait whole");
-            TestProgram.Check(!roomy.Expired(), "a roomy clock has not run out");
+            TestProgram.Check(roomy.RemainingMs() != 0, "a roomy clock has not run out");
 
-            DialPlan.Budget shortClock = DialPlan.Budget.FromNow(400);
+            Deadline shortClock = Deadline.FromNow(400);
             Thread.Sleep(250);
             int left = shortClock.RemainingMs();
             TestProgram.Check(left > 0 && left <= 150, "most of a short clock is spent (" + left + " ms left)");
             TestProgram.Eq(left, shortClock.Bound(DialPlan.EdgeConnectMs), "a wait never exceeds what the clock leaves");
             TestProgram.Eq(100, shortClock.Bound(100), "a shorter wait is left alone");
             Thread.Sleep(400);
-            TestProgram.Check(shortClock.Expired(), "a spent clock has run out");
+            TestProgram.Check(shortClock.RemainingMs() == 0, "a spent clock has run out");
             TestProgram.Eq(0, shortClock.Bound(100), "a spent clock leaves nothing to wait");
 
-            TestProgram.Eq(DialPlan.EdgeConnectMs, DialPlan.Bound(DialPlan.EdgeConnectMs, null), "no clock: the wait itself");
-            TestProgram.Eq(0, DialPlan.Bound(DialPlan.EdgeConnectMs, shortClock), "with a spent clock: nothing");
+            TestProgram.Eq(DialPlan.EdgeConnectMs, Deadline.Bound(DialPlan.EdgeConnectMs, null), "no clock: the wait itself");
+            TestProgram.Eq(0, Deadline.Bound(DialPlan.EdgeConnectMs, shortClock), "with a spent clock: nothing");
         }
 
         // ── the connect that runs the plan ────────────────────────────────────────────

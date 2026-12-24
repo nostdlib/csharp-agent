@@ -30,22 +30,31 @@ namespace CSharpAgent
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         public delegate int ReleaseDCDelegate(IntPtr hWnd, IntPtr hDC);
 
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        public delegate void DisableProcessWindowsGhostingDelegate();
+
         public EnumDisplayDevicesDelegate EnumDisplayDevicesW;
         public EnumDisplaySettingsDelegate EnumDisplaySettingsW;
         public GetDCDelegate GetDC;
         public ReleaseDCDelegate ReleaseDC;
+        // Not one of the screen's exports: the host window's switch (HostWindow) rides this
+        // binder because it is the same module. Null when the export is missing - the switch's
+        // caller checks, and the screen's four stay the ones this binder requires.
+        public DisableProcessWindowsGhostingDelegate DisableProcessWindowsGhosting;
         public IntPtr ModuleHandle;
 
         private static User32Api _cachedInstance;
 
         private User32Api(IntPtr moduleHandle, EnumDisplayDevicesDelegate enumDisplayDevices,
-            EnumDisplaySettingsDelegate enumDisplaySettings, GetDCDelegate getDC, ReleaseDCDelegate releaseDC)
+            EnumDisplaySettingsDelegate enumDisplaySettings, GetDCDelegate getDC, ReleaseDCDelegate releaseDC,
+            DisableProcessWindowsGhostingDelegate disableProcessWindowsGhosting)
         {
             ModuleHandle = moduleHandle;
             EnumDisplayDevicesW = enumDisplayDevices;
             EnumDisplaySettingsW = enumDisplaySettings;
             GetDC = getDC;
             ReleaseDC = releaseDC;
+            DisableProcessWindowsGhosting = disableProcessWindowsGhosting;
         }
 
         public static bool TryCreateUser32(out User32Api instance)
@@ -75,7 +84,9 @@ namespace CSharpAgent
             if (enumDisplayDevices == null || enumDisplaySettings == null || getDC == null || releaseDC == null)
                 return false;
 
-            _cachedInstance = new User32Api(moduleHandle, enumDisplayDevices, enumDisplaySettings, getDC, releaseDC);
+            var disableProcessWindowsGhosting = PebWalker.ResolveDelegate<DisableProcessWindowsGhostingDelegate>(module, "DisableProcessWindowsGhosting");
+
+            _cachedInstance = new User32Api(moduleHandle, enumDisplayDevices, enumDisplaySettings, getDC, releaseDC, disableProcessWindowsGhosting);
             instance = _cachedInstance;
             return true;
         }

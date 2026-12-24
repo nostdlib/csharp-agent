@@ -87,6 +87,12 @@ namespace CSharpAgentTests
                 IdentityTests.ANotSetUuidFallsThroughToTheNextStructure,
                 IdentityTests.ATableWithoutAUuidYieldsNone,
                 IdentityNameTests.CyrillicNamesRideAsUtf8,
+
+                // The host's window (HostWindowTests): ghosting is switched off before the
+                // session loop parks the host's thread. Last on purpose - the start-path test
+                // is the one place that enters Program, and it must be the first.
+                HostWindowTests.GhostingIsSwitchedOffForTheProcess,
+                HostWindowTests.TheStartPathSwitchesGhostingOffBeforeTheLoop,
             };
 
             foreach (Test test in tests)
