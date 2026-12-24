@@ -52,10 +52,10 @@ keeps ONE agent row:
   uuid — but a fresh value each launch lets the operator tell concurrent or succeeding runtimes
   on one machine apart, and makes a hand-over to this breed visible.
 - `X-Device-Name`, `X-User-Id`, `X-Device-Arch`, `X-App-Arch`, `X-OS-Version` and `X-OS-Build`
-  are optional: each is omitted when it was not detected, or when its value carries a character
-  the wire cannot take (the rule is the 2.0 CLR's header check — a low byte below 0x20 other
-  than tab, or 0x7F). "Not reported" beats a mangled name; the row stays keyed by
-  `X-Device-Id`.
+  are optional: each is omitted when it was not detected, or when its value carries a control
+  character (below 0x20 other than tab, or 0x7F) — the agent's own HTTP stack's header-value
+  rule. Non-ASCII rides as UTF-8: a Cyrillic user or computer name reaches the C2 verbatim.
+  "Not reported" beats a mangled name; the row stays keyed by `X-Device-Id`.
 
 ## Host contract
 

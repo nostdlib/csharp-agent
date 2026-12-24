@@ -86,6 +86,7 @@ namespace CSharpAgentTests
                 IdentityTests.TheUuidIsByteOrderedWhateverTheTableVersion,
                 IdentityTests.ANotSetUuidFallsThroughToTheNextStructure,
                 IdentityTests.ATableWithoutAUuidYieldsNone,
+                IdentityNameTests.CyrillicNamesRideAsUtf8,
             };
 
             foreach (Test test in tests)
