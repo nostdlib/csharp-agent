@@ -4,14 +4,10 @@ namespace CSharpAgent
 {
     internal static class Beacon
     {
-        /// <summary>One clock for a whole dial (<see cref="DialPlan.DialBudgetMs"/>): the edge
-        /// addresses, the resolver, the final connect — ONE pass under it.</summary>
         private const int DialTimeoutMs = DialPlan.DialBudgetMs;
         private const int ReceiveSliceMs = 60000;   // idle Receive budget - a plain Timeout leaves the session up
         private const int SendTimeoutMs = 30000;
 
-        /// <summary>What this process remembers about the listener between its dials: the edge
-        /// address that carried a session goes first on the next dial.</summary>
         private static readonly DialMemory DialMemory = new DialMemory();
 
         internal static void Run(string beaconUrl)
@@ -35,11 +31,7 @@ namespace CSharpAgent
                 if (headers[i][0] == "X-Device-Id") uuid = headers[i][1];
 #if DEBUG
             Logger.Info("beaconing to " + beaconUrl + " as " + (uuid != "" ? uuid : "an unidentified machine"));
-
-            // [4] - if [3] logged and this never does, Identity.Build threw (WMI/registry
-            // access on the box) and the TypeInitializationException killed the process.
-            // The OMITTED:… note names the header whose raw value carried wire-unsafe
-            // bytes.
+            
             Logger.Info("[4] identity - headers built, beaconing as {0}{1}",
                 uuid != "" ? uuid : "AN UNIDENTIFIED MACHINE (empty X-Device-Id)",
                 Identity.LastCleaningNote != "" ? " | " + Identity.LastCleaningNote : "");
@@ -56,7 +48,7 @@ namespace CSharpAgent
                 var identity = Identity.Build();
                 var upgrade = new HttpHeaders();
                 for (var i = 0; i < identity.Length; i++)
-                    upgrade.Add(identity[i][0], WireValue(identity[i][1]));
+                    upgrade.Add(identity[i][0], Identity.WireValue(identity[i][1]));
 
                 // A NAME is dialled through the edge addresses first and resolved only when none
                 // of them serves it; an address literal or a loopback name is dialled directly.
@@ -132,17 +124,6 @@ namespace CSharpAgent
                 Logger.Info("ws session #{0} ended after {1} messages - reconnecting with a fresh identity block", attempt, messages);
 #endif
             }
-        }
-
-        private static string WireValue(string value)
-        {
-            var cleaned = value.ToCharArray();
-            for (var i = 0; i < cleaned.Length; i++)
-            {
-                var c = cleaned[i];
-                cleaned[i] = c >= ' ' && c <= '~' ? c : '?';
-            }
-            return new string(cleaned);
         }
     }
 }

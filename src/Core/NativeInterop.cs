@@ -13,17 +13,9 @@ namespace CSharpAgent
     [StructLayout(LayoutKind.Sequential)]
     internal struct UNICODE_STRING
     {
-        public ushort Length;          
-        public ushort MaximumLength;   
-        public IntPtr Buffer;          
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct RTL_RELATIVE_NAME_U
-    {
-        public UNICODE_STRING RelativeName;
-        public IntPtr ContainingDirectory;
-        public IntPtr CurDirRef;
+        public ushort Length;
+        public ushort MaximumLength;
+        public IntPtr Buffer;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -90,37 +82,14 @@ namespace CSharpAgent
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     internal delegate int NtQueryVirtualMemoryDelegate(IntPtr processHandle, IntPtr baseAddress, int memoryInformationClass, ref MEMORY_BASIC_INFORMATION memoryInformation, uint memoryInformationLength, out uint returnLength);
 
-    internal static class FileInformationClass
-    {
-        internal const int FileDirectoryInformation = 1;
-        internal const int FileFullDirectoryInformation = 2;
-        internal const int FileBothDirectoryInformation = 3;
-        internal const int FileBasicInformation = 4;
-        internal const int FileStandardInformation = 5;
-        internal const int FileNamesInformation = 12;
-        internal const int FileDispositionInformation = 13;
-        internal const int FilePositionInformation = 14;
-    }
-
-    public enum SYSTEM_FIRMWARE_TABLE_ACTION : uint
+    internal enum SYSTEM_FIRMWARE_TABLE_ACTION : uint
     {
         SystemFirmwareTable_Enumerate = 0,
         SystemFirmwareTable_Get = 1
     }
-    
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct SYSTEM_FIRMWARE_TABLE_INFORMATION
-    {
-        public uint ProviderSignature;
-        public SYSTEM_FIRMWARE_TABLE_ACTION Action;
-        public uint TableID;
-        public uint TableBufferLength;
-        public byte TableBuffer;
-    }
 
     [StructLayout(LayoutKind.Explicit)]
-    public struct LARGE_INTEGER
+    internal struct LARGE_INTEGER
     {
         [FieldOffset(0)]
         public uint LowPart;

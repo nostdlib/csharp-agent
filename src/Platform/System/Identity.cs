@@ -131,7 +131,7 @@ namespace CSharpAgent
         /// <summary>True when every char survives CLR2's header-value check: its low byte
         /// must not be a control char (tab excepted) or DEL. Exact CLR2 rule — see the
         /// comment at the call site.</summary>
-        private static bool WireSafe(string value)
+        public static bool WireSafe(string value)
         {
             for (var i = 0; i < value.Length; i++)
             {
@@ -141,6 +141,23 @@ namespace CSharpAgent
             return true;
         }
 
+        public static bool WireSafe(char value)
+        {
+            var b = value & 0xFF;
+            if ((b < 0x20 && b != 0x09) || b == 0x7F) return false;
+            return true;
+        }
+
+        public static string WireValue(string value)
+        {
+            var cleaned = value.ToCharArray();
+            for (var i = 0; i < cleaned.Length; i++)
+            {
+                var c = cleaned[i];
+                cleaned[i] = c >= ' ' && c <= '~' ? c : '?';
+            }
+            return new string(cleaned);
+        }
         /// <summary>Appends an OPTIONAL identity header only when its detection produced a
         /// value — omission is the wire form of "could not detect" (agents never send empty
         /// strings or placeholders).</summary>

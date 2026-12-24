@@ -51,11 +51,6 @@ namespace CSharpAgent
             _handle = IntPtr.Zero;
         }
 
-        internal IntPtr GetFd()
-        {
-            return _handle;
-        }
-
         internal static Socket Create(IPAddress ipAddress, ushort port)
         {
             if (ipAddress == null || !ipAddress.IsValid())

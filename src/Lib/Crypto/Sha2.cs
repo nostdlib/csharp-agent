@@ -162,11 +162,6 @@ namespace CSharpAgent
             _totLen += (ulong)((blockNb + 1) << SHA256Traits.BlockShift);
         }
 
-        public void Update(byte[] message)
-        {
-            Update(message, 0, message.Length);
-        }
-
         public void Final(byte[] digest, int digestOffset)
         {
             var blockNb = 1 + ((SHA256Traits.BlockSize - SHA256Traits.PaddingOffset) < (int)(_len % SHA256Traits.BlockSize) ? 1 : 0);
@@ -214,24 +209,12 @@ namespace CSharpAgent
             ctx.Update(message, offset, count);
             ctx.Final(digest, digestOffset);
         }
-
-        public void CopyStateFrom(SHA256 src)
-        {
-            _totLen = src._totLen;
-            _len = src._len;
-            for (var i = 0; i < _block.Length; i++)
-                _block[i] = src._block[i];
-            for (var i = 0; i < 8; i++)
-                _h[i] = src._h[i];
-        }
     }
 
     internal class HmacSha256
     {
         private readonly SHA256 _ctxInside = new SHA256();
         private readonly SHA256 _ctxOutside = new SHA256();
-        private readonly SHA256 _ctxInsideReinit = new SHA256();
-        private readonly SHA256 _ctxOutsideReinit = new SHA256();
         private readonly byte[] _blockIpad = new byte[SHA256Traits.BlockSize];
         private readonly byte[] _blockOpad = new byte[SHA256Traits.BlockSize];
 
@@ -265,31 +248,11 @@ namespace CSharpAgent
 
             _ctxInside.Update(_blockIpad, 0, _blockIpad.Length);
             _ctxOutside.Update(_blockOpad, 0, _blockOpad.Length);
-
-            _ctxInsideReinit.CopyStateFrom(_ctxInside);
-            _ctxOutsideReinit.CopyStateFrom(_ctxOutside);
-        }
-
-        public void Init(byte[] key)
-        {
-            Init(key, 0, key.Length);
-        }
-
-        // Another MAC with the same key: restore the post-key-setup state.
-        public void Reinit()
-        {
-            _ctxInside.CopyStateFrom(_ctxInsideReinit);
-            _ctxOutside.CopyStateFrom(_ctxOutsideReinit);
         }
 
         public void Update(byte[] message, int offset, int count)
         {
             _ctxInside.Update(message, offset, count);
-        }
-
-        public void Update(byte[] message)
-        {
-            Update(message, 0, message.Length);
         }
 
         // The mac may be shorter than the digest (truncation per RFC 2104).
@@ -305,14 +268,6 @@ namespace CSharpAgent
             var count = macCount < SHA256Traits.DigestSize ? macCount : SHA256Traits.DigestSize;
             for (var i = 0; i < count; i++)
                 mac[macOffset + i] = macTemp[i];
-        }
-
-        public static void Compute(byte[] key, byte[] message, byte[] mac)
-        {
-            var ctx = new HmacSha256();
-            ctx.Init(key, 0, key.Length);
-            ctx.Update(message, 0, message.Length);
-            ctx.Final(mac, 0, mac.Length);
         }
     }
 }

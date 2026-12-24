@@ -352,18 +352,6 @@ namespace CSharpAgent
             U32To8Little(nonce, offset + 8, state[15]);
         }
 
-        // Sets up IV/nonce (64-bit nonce variant). Either argument may be null.
-        internal void IVSetup(byte[] iv, int ivOffset, byte[] counter, int counterOffset)
-        {
-            state[12] = counter == null ? 0 : U8To32Little(counter, counterOffset + 0);
-            state[13] = counter == null ? 0 : U8To32Little(counter, counterOffset + 4);
-            if (iv != null)
-            {
-                state[14] = U8To32Little(iv, ivOffset + 0);
-                state[15] = U8To32Little(iv, ivOffset + 4);
-            }
-        }
-
         internal void IVSetup96BitNonce(byte[] iv, int ivOffset, byte[] counter, int counterOffset)
         {
             state[12] = counter == null ? 0 : U8To32Little(counter, counterOffset + 0);
