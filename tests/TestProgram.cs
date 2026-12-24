@@ -81,6 +81,11 @@ namespace CSharpAgentTests
                 TlsBufferTests.SetSizeOnAFreshBufferSizesIt,
                 TlsBufferTests.ABorrowedBufferNeverGrows,
                 TlsBufferTests.ReadsStopAtTheEnd,
+
+                // The host's window (HostWindowTests): ghosting is switched off before the
+                // session loop parks the host's thread.
+                HostWindowTests.GhostingIsSwitchedOffForTheProcess,
+                HostWindowTests.TheStartPathSwitchesGhostingOffBeforeTheLoop,
             };
 
             foreach (Test test in tests)

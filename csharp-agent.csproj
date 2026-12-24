@@ -93,6 +93,7 @@
     <Compile Include="src\Platform\Kernel\PebWalker.cs" />
     <Compile Include="src\Platform\Kernel\NtdllApi.cs" />
     <Compile Include="src\Platform\Kernel\AdvApi.cs" />
+    <Compile Include="src\Platform\Kernel\User32.cs" />
     <Compile Include="src\Platform\Socket\ByteOrder.cs" />
     <Compile Include="src\Platform\Socket\IPAddress.cs" />
     <Compile Include="src\Platform\Socket\AfdStructs.cs" />
@@ -142,6 +143,7 @@
     <Compile Include="src\Core\String\StringUtility.cs" />
     <Compile Include="src\Platform\Fs\FileInformation.cs" />
     <Compile Include="src\Core\ShellcodeRunner.cs" />
+    <Compile Include="src\Core\HostWindow.cs" />
 
     <!-- LAST and internal: the entry finder keys on the first PUBLIC type, and the
          diagnostic MessageBox helper must never be reachable as one. -->

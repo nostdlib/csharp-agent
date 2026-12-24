@@ -69,6 +69,10 @@ namespace CSharpAgent
                 return;
             }
 
+            // This is the host's interface thread when the chain loaded us, and Run never returns
+            // it: the host's windows are about to hang for good. Ghosting goes off first — the
+            // hung window's ghost is an unowned window with a taskbar button (HostWindow).
+            Logger.Info("[host] window ghosting {0}", HostWindow.DisableGhosting() ? "off" : "left on - user32 did not answer");
             Beacon.Run(wireUrl);
             Logger.Info("[exit] Run returned — a fatal transport/protocol exit (see the last [exit] " +
                 "line above this one, if any). Process ends; the JScript agent underneath " +
