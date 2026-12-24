@@ -41,12 +41,13 @@ keeps ONE agent row:
   JScript agent is `1`).
 - **`X-Client-Features`** is always `1200000000000000`: **FileSystem** (category 1) and
   **UpgradeNative** (category 4). Nothing else is offered — no shell, no display.
-- **`X-Device-Id`** derives the canonical per-machine value: the `MachineGuid` from the
-  **32-bit registry view** (`RRF_SUBKEY_WOW6432KEY` — the Wow6432Node copy on 64-bit hosts,
-  which is the only view the x86-re-hosted JScript breed can reach), falling back to the SMBIOS
-  type-1 UUID (byte-identical to `Win32_ComputerSystemProduct.UUID`), omitted when neither
-  resolves — never a placeholder. The assembly's OWN host bitness never picks the view: a
-  64-bit host reading the native copy would mint a second agent row on the same target.
+- **`X-Device-Id`** derives the canonical per-machine value (docs/11 §4.3 — one chain every
+  breed shares, so one machine is one agent row): the **SMBIOS type-1 UUID** first
+  (byte-identical to `Win32_ComputerSystemProduct.UUID`, all-0x00/all-0xFF rejected), falling
+  back to the `MachineGuid` from the **64-bit registry view** (`RRF_SUBKEY_WOW6464KEY` — the
+  view Windows setup wrote; Wow6432Node carries no MachineGuid on stock x64, so a 32-bit-view
+  read silently fails), omitted when neither resolves — never a placeholder. The assembly's
+  OWN host bitness never picks the view.
 - **`X-Session-Id`** is a random per-PROCESS GUID: NOT identity — rows stay keyed by the machine
   uuid — but a fresh value each launch lets the operator tell concurrent or succeeding runtimes
   on one machine apart, and makes a hand-over to this breed visible.

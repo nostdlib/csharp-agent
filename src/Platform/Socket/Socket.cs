@@ -65,7 +65,9 @@ namespace CSharpAgent
             if (!NtdllApi.TryCreateNtdll(out nt))
                 return null;
 
+#if DEBUG
             Logger.Debug("[socket] Create(ip: {0}, port: {1})", ipAddress.ToString(), (int)port);
+#endif
 
             var sock = new Socket(ipAddress, port);
 
@@ -127,7 +129,9 @@ namespace CSharpAgent
 
                 if (status < 0)
                 {
+#if DEBUG
                     Logger.Debug("[socket] Create: ZwCreateFile failed: 0x{0:X8}", (uint)status);
+#endif
                     return null;
                 }
             }
@@ -138,7 +142,9 @@ namespace CSharpAgent
                 Marshal.FreeHGlobal(afdName.Buffer);
             }
 
+#if DEBUG
             Logger.Debug("[socket] Create: handle 0x{0:X}", (ulong)sock._handle.ToInt64());
+#endif
             return sock;
         }
 
@@ -160,8 +166,10 @@ namespace CSharpAgent
             if (!NtdllApi.TryCreateNtdll(out nt))
                 return -1;
 
+#if DEBUG
             Logger.Debug("[socket] Open(handle: 0x{0:X}, port: {1})",
                 (ulong)_handle.ToInt64(), (int)_port);
+#endif
 
             bool bindResult = _ip.IsIPv6()
                 ? Bind(nt, SocketAddressHelper.PrepareBindAddress6(0))
@@ -222,14 +230,18 @@ namespace CSharpAgent
                     int waitStatus = nt.ZwWaitForSingleObject(sockEvent, false, timeoutPtr);
                     if (waitStatus == STATUS_TIMEOUT)
                     {
+#if DEBUG
                         Logger.Debug("[socket] Open: the connect wait of {0} ms ran out - socket abandoned", connectMs);
+#endif
                         AbandonPending(nt, sockEvent, timeoutPtr);
                         return TimedOut;
                     }
                     if (waitStatus != STATUS_WAIT_0)
                     {
                         status = waitStatus;
+#if DEBUG
                         Logger.Debug("[socket] Open: connect wait failed: 0x{0:X8}", (uint)status);
+#endif
                         return -1;
                     }
                     status = Marshal.ReadInt32(iosbPtr, 0);
@@ -237,11 +249,15 @@ namespace CSharpAgent
 
                 if (status < 0)
                 {
+#if DEBUG
                     Logger.Debug("[socket] Open: connect failed: 0x{0:X8}", (uint)status);
+#endif
                     return -1;
                 }
 
+#if DEBUG
                 Logger.Debug("[socket] Open: connected successfully");
+#endif
                 return 0;
             }
             finally
@@ -324,7 +340,9 @@ namespace CSharpAgent
 
                 if (status < 0)
                 {
+#if DEBUG
                     Logger.Debug("[socket] Bind failed: 0x{0:X8}", (uint)status);
+#endif
                     return false;
                 }
 
@@ -419,7 +437,9 @@ namespace CSharpAgent
                     int waitStatus = nt.ZwWaitForSingleObject(sockEvent, false, timeoutPtr);
                     if (waitStatus == STATUS_TIMEOUT)
                     {
+#if DEBUG
                         Logger.Debug("[socket] Read: the wait of {0} ms ran out - socket abandoned", timeoutMs);
+#endif
                         AbandonPending(nt, sockEvent, timeoutPtr);
                         return TimedOut;
                     }
@@ -431,14 +451,18 @@ namespace CSharpAgent
 
                 if (status < 0)
                 {
+#if DEBUG
                     Logger.Debug("[socket] Read: failed: 0x{0:X8}", (uint)status);
+#endif
                     return -1;
                 }
 
                 long received = Marshal.ReadIntPtr(iosbPtr, IntPtr.Size).ToInt64();
                 if (received > 0)
                     Marshal.Copy(bufferPtr, buffer, 0, (int)received);
+#if DEBUG
                 Logger.Debug("[socket] Read: {0} bytes", (ulong)received);
+#endif
                 return (int)received;
             }
             finally
@@ -534,7 +558,9 @@ namespace CSharpAgent
 
                 } while (totalSent < (uint)buffer.Length);
 
+#if DEBUG
                 Logger.Debug("[socket] Write: sent {0} bytes", (uint)totalSent);
+#endif
                 return totalSent;
             }
             finally
@@ -552,7 +578,9 @@ namespace CSharpAgent
         {
             if (_handle == IntPtr.Zero)
                 return;
+#if DEBUG
             Logger.Debug("[socket] Close - handle 0x{0:X}", (ulong)_handle.ToInt64());
+#endif
             NtdllApi nt;
             if (NtdllApi.TryCreateNtdll(out nt))
                 nt.ZwClose(_handle);

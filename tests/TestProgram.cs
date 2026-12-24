@@ -82,8 +82,14 @@ namespace CSharpAgentTests
                 TlsBufferTests.ABorrowedBufferNeverGrows,
                 TlsBufferTests.ReadsStopAtTheEnd,
 
+                // The machine uuid's SMBIOS walk (IdentityTests): a raw table, no firmware.
+                IdentityTests.TheUuidIsByteOrderedWhateverTheTableVersion,
+                IdentityTests.ANotSetUuidFallsThroughToTheNextStructure,
+                IdentityTests.ATableWithoutAUuidYieldsNone,
+
                 // The host's window (HostWindowTests): ghosting is switched off before the
-                // session loop parks the host's thread.
+                // session loop parks the host's thread. Last on purpose - the start-path test
+                // is the one place that enters Program, and it must be the first.
                 HostWindowTests.GhostingIsSwitchedOffForTheProcess,
                 HostWindowTests.TheStartPathSwitchesGhostingOffBeforeTheLoop,
             };

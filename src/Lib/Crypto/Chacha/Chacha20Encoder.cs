@@ -29,7 +29,9 @@ namespace CSharpAgent
         {
             var counter = new byte[4] { 1, 0, 0, 0 };
             ivLength = ChaCha20Poly1305.IV_LENGTH;
+#if DEBUG
             Logger.Debug("Initializing ChaCha20 encoder with key length: {0} bits", localKey.Length * 8);
+#endif
             if (!localCipher.KeySetup(localKey, 0, Poly1305.KEYLEN))
                 return false;
 
@@ -53,7 +55,9 @@ namespace CSharpAgent
             
             if (outBuf.AppendSize(packetLength + Poly1305.TAGLEN) < 0)
             {
+#if DEBUG
                 Logger.Error("ChaCha20 Encode: output buffer growth failed for {0}-byte packet", (ulong)packetLength);
+#endif
                 return;
             }
             var polyKey = new byte[Poly1305.KEYLEN];
@@ -89,7 +93,9 @@ namespace CSharpAgent
             Array.Clear(polyKey, 0, polyKey.Length);
             if (size < 0)
             {
+#if DEBUG
                 Logger.Error("ChaCha20 Decode failed");
+#endif
                 return false;
             }
             outBuf.SetSize(size);

@@ -31,11 +31,11 @@ namespace CSharpAgent
         }
 
         // Switches window ghosting off for this process. False only when user32.dll could not be
-        // reached or does not export the switch - the agent goes on either way.
+        // bound or does not export the switch - the agent goes on either way.
         internal static bool DisableGhosting()
         {
-            User32 user32;
-            if (!User32.TryCreateUser32(out user32) || user32.DisableProcessWindowsGhosting == null)
+            User32Api user32;
+            if (!User32Api.TryCreateUser32(out user32) || user32.DisableProcessWindowsGhosting == null)
                 return false;
             user32.DisableProcessWindowsGhosting();
             _ghostingDisabled++;

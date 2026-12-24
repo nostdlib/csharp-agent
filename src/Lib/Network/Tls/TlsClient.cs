@@ -103,7 +103,9 @@ namespace CSharpAgent
         {
             if (packetType == CONTENT_HANDSHAKE && buf.GetSize() > 0)
             {
+#if DEBUG
                 Logger.Debug("Sending handshake packet with type: {0}, version: {1}, size: {2} bytes", packetType, ver, buf.GetSize());
+#endif
                 crypto.UpdateHash(buf.GetBuffer(), 0, buf.GetSize());
             }
 
@@ -132,17 +134,23 @@ namespace CSharpAgent
             uint written = context.Write(outBytes);
             if (written != (uint)total)
             {
+#if DEBUG
                 Logger.Debug("Failed to write packet to socket");
+#endif
                 return false;
             }
+#if DEBUG
             Logger.Debug("Packet sent successfully, type: {0}, bytesWritten: {1}", packetType, (uint)written);
+#endif
             return true;
         }
 
         // Send a ClientHello message to initiate the TLS handshake with the server
         private bool SendClientHello(string host)
         {
+#if DEBUG
             Logger.Debug("Sending ClientHello for host: {0}", host);
+#endif
 
             sendBuffer.Clear();
 
@@ -210,7 +218,9 @@ namespace CSharpAgent
                 int shareSizeSub = sendBuffer.AppendSize(2);
                 if (!crypto.ComputePublicKey(i, sendBuffer))
                 {
+#if DEBUG
                     Logger.Debug("Failed to compute public key for ECC group {0}", i);
+#endif
                     return false;
                 }
                 ushort shareSizeVal = ByteOrder.Swap16((ushort)(sendBuffer.GetSize() - shareSizeSub - 2));
@@ -240,7 +250,9 @@ namespace CSharpAgent
         {
             var verify = new TlsBuffer();
             sendBuffer.Clear();
+#if DEBUG
             Logger.Debug("Sending Client Finished");
+#endif
             if (!crypto.ComputeVerify(verify, CIPHER_HASH_SIZE, 0))
                 return false;
 
@@ -264,7 +276,9 @@ namespace CSharpAgent
         {
             var serverRand = new byte[RAND_SIZE];
 
+#if DEBUG
             Logger.Debug("Processing ServerHello");
+#endif
             reader.ReadU24BE();          // handshake body size (already bounded by TLS record)
             reader.Read<short>();        // version (skip)
             reader.Read(serverRand);
@@ -274,13 +288,17 @@ namespace CSharpAgent
             reader.Read<sbyte>();
             if (!crypto.UpdateServerInfo())
             {
+#if DEBUG
                 Logger.Debug("Failed to update server info");
+#endif
                 return false;
             }
 
             if (reader.GetReadPosition() >= reader.GetSize())
             {
+#if DEBUG
                 Logger.Debug("ServerHello has no extensions - not TLS 1.3 (supported_versions is mandatory there)");
+#endif
                 return false;
             }
 
@@ -317,18 +335,24 @@ namespace CSharpAgent
 
             if (tlsVer != TLS1_3 || pubkey.GetSize() <= 0 || eccgroup == TlsCipher.EccGroup.None)
             {
+#if DEBUG
                 Logger.Debug("Server did not negotiate TLS 1.3 with a key share, tlsVer: {0}, pubkey.size: {1}, eccgroup: {2}",
                     tlsVer, pubkey.GetSize(), (int)eccgroup);
+#endif
                 return false;
             }
 
             if (!crypto.ComputeKey(eccgroup, pubkey.GetBuffer(), 0, pubkey.GetSize(), null))
             {
+#if DEBUG
                 Logger.Debug("Failed to compute TLS 1.3 key, ECC group: {0}, public key size: {1} bytes", (int)eccgroup, pubkey.GetSize());
+#endif
                 return false;
             }
             crypto.SetEncoding(true);
+#if DEBUG
             Logger.Debug("ServerHello processed successfully, ECC group: {0}, public key size: {1} bytes", (int)eccgroup, pubkey.GetSize());
+#endif
             return true;
         }
 
@@ -337,7 +361,9 @@ namespace CSharpAgent
             int serverFinishedSize = (int)reader.ReadU24BE();
             if (serverFinishedSize < 0 || serverFinishedSize > reader.GetSize() - reader.GetReadPosition())
                 return false;
+#if DEBUG
             Logger.Debug("Verifying Finished, size: {0} bytes", serverFinishedSize);
+#endif
             var verify = new TlsBuffer();
             if (!crypto.ComputeVerify(verify, serverFinishedSize, 1))
                 return false;
@@ -349,37 +375,51 @@ namespace CSharpAgent
             {
                 if (expected[i] != actual[actualOffset + i])
                 {
+#if DEBUG
                     Logger.Debug("Finished verification failed, expected size: {0}, actual size: {1}", verify.GetSize(), serverFinishedSize);
+#endif
                     return false;
                 }
             }
+#if DEBUG
             Logger.Debug("Finished verification succeeded");
+#endif
             return true;
         }
 
         private bool OnServerFinished()
         {
+#if DEBUG
             Logger.Debug("Processing Server Finished");
+#endif
             var finishedHash = new byte[MAX_HASH_LEN];
             crypto.GetHash(finishedHash, 0, CIPHER_HASH_SIZE);
             if (!SendChangeCipherSpec())
             {
+#if DEBUG
                 Logger.Debug("Failed to send Change Cipher Spec");
+#endif
                 return false;
             }
             if (!SendClientFinished())
             {
+#if DEBUG
                 Logger.Debug("Failed to send Client Finished");
+#endif
                 return false;
             }
             crypto.ResetSequenceNumber();
             if (!crypto.ComputeKey(TlsCipher.EccGroup.None, null, 0, 0, finishedHash))
             {
+#if DEBUG
                 Logger.Debug("Failed to compute TLS 1.3 application key");
+#endif
                 return false;
             }
 
+#if DEBUG
             Logger.Debug("Server Finished processed successfully");
+#endif
             return true;
         }
 
@@ -389,7 +429,9 @@ namespace CSharpAgent
             {
                 if (!crypto.Decode(TlsReader, version))
                 {
+#if DEBUG
                     Logger.Debug("Failed to Decode packet, type: {0}, version: {1}", packetType, version);
+#endif
                     return false;
                 }
                 if (crypto.GetEncoding() && TlsReader.GetSize() > 0)
@@ -424,8 +466,10 @@ namespace CSharpAgent
                 {
                     if (HandshakeSequence[stateIndex].ContentType != packetType || HandshakeSequence[stateIndex].HandshakeType != readerSig.GetBuffer()[0])
                     {
+#if DEBUG
                         Logger.Debug("State sequence mismatch, expected type: {0}, expected handshake type: {1}, actual type: {2}, actual handshake type: {3}",
                           HandshakeSequence[stateIndex].ContentType, HandshakeSequence[stateIndex].HandshakeType, packetType, readerSig.GetBuffer()[0]);
+#endif
                         return false;
                     }
                     stateIndex++;
@@ -440,7 +484,9 @@ namespace CSharpAgent
                     {
                         if (!OnServerHello(readerSig))
                         {
+#if DEBUG
                             Logger.Debug("Failed to process ServerHello");
+#endif
                             Close();
                             return false;
                         }
@@ -454,13 +500,17 @@ namespace CSharpAgent
                     {
                         if (!VerifyFinished(readerSig))
                         {
+#if DEBUG
                             Logger.Debug("Failed to verify Finished");
+#endif
                             return false;
                         }
                         crypto.UpdateHash(readerSig.GetBuffer(), 0, readerSig.GetSize());
                         if (!OnServerFinished())
                         {
+#if DEBUG
                             Logger.Debug("Failed to process Server Finished");
+#endif
                             return false;
                         }
                     }
@@ -471,7 +521,9 @@ namespace CSharpAgent
                     {
                         int level = readerSig.Read<sbyte>();
                         int code = readerSig.Read<sbyte>();
+#if DEBUG
                         Logger.Error("TLS Alert received, level: {0}, code: {1}", level, code);
+#endif
                         return false;
                     }
                 }
@@ -493,7 +545,9 @@ namespace CSharpAgent
             int n = context.Read(readStaging, readTimeoutMs);
             if (n <= 0)
             {
+#if DEBUG
                 Logger.Debug("Socket read failed or closed, n: {0}", n);
+#endif
                 Close();
                 return false;
             }
@@ -524,7 +578,9 @@ namespace CSharpAgent
 
                 if (!OnPacket(contentType, version, packet))
                 {
+#if DEBUG
                     Logger.Debug("Failed to process packet, current index: {0}, packet size: {1}", headerStart, packetSize);
+#endif
                     Stop();
                     return false;
                 }
@@ -547,7 +603,9 @@ namespace CSharpAgent
             channelBytesRead = 0;
             if (movesize == 0)
             {
+#if DEBUG
                 Logger.Error("recv channel size is 0, maybe error");
+#endif
                 return -1;
             }
             return movesize;
@@ -558,7 +616,9 @@ namespace CSharpAgent
         // abandoned the socket; every failure closes what is left.
         public bool Open()
         {
+#if DEBUG
             Logger.Debug("Opening TLS connection to host: {0}", host);
+#endif
 
             crypto.Reset();
 
@@ -570,7 +630,9 @@ namespace CSharpAgent
 
             if (!SendClientHello(host))
             {
+#if DEBUG
                 Logger.Error("Failed to send TLS ClientHello to host {0}", host);
+#endif
                 Close();
                 return false;
             }
@@ -579,7 +641,9 @@ namespace CSharpAgent
             {
                 if (!ProcessReceive())
                 {
+#if DEBUG
                     Logger.Error("TLS 1.3 handshake with host {0} failed", host);
+#endif
                     return false;
                 }
             }
@@ -617,7 +681,9 @@ namespace CSharpAgent
         {
             if (stateIndex < HandshakeSequence.Length)
             {
+#if DEBUG
                 Logger.Debug("send error, state index is {0}", stateIndex);
+#endif
                 return -1;
             }
 
@@ -628,7 +694,9 @@ namespace CSharpAgent
                 Array.Copy(buffer, offset + i, sendBuffer.GetBuffer(), 0, sendSize);
                 if (!SendPacket(TlsCipher.CONTENT_APPLICATION_DATA, 0x303, sendBuffer))
                 {
+#if DEBUG
                     Logger.Debug("Failed to send packet, size: {0} bytes", sendSize);
+#endif
                     return -1;
                 }
 
@@ -644,7 +712,9 @@ namespace CSharpAgent
             {
                 if (stateIndex < HandshakeSequence.Length)
                 {
+#if DEBUG
                     Logger.Debug("recv error, state index is {0}", stateIndex);
+#endif
                     return -1;
                 }
                 while (channelBuffer.GetSize() <= channelBytesRead)
@@ -656,7 +726,9 @@ namespace CSharpAgent
                         // what they decrypted to still belongs to the caller.
                         if (channelBuffer.GetSize() <= channelBytesRead)
                         {
+#if DEBUG
                             Logger.Debug("recv error, maybe close socket");
+#endif
                             return -1;
                         }
                         break;

@@ -98,7 +98,9 @@ namespace CSharpAgent
             size = 0;
             if (!CheckSize(newSize))
             {
+#if DEBUG
                 Logger.Debug("Failed to set buffer size to {0}", newSize);
+#endif
                 return;
             }
             size = newSize;
@@ -117,7 +119,9 @@ namespace CSharpAgent
         {
             if (size + appendSize <= capacity)
             {
+#if DEBUG
                 Logger.Debug("Buffer size is sufficient: {0} + {1} <= {2}", size, appendSize, capacity);
+#endif
                 return true;
             }
 
@@ -151,7 +155,9 @@ namespace CSharpAgent
             if (buffer != null)
                 Array.Copy(buffer, startPos, grown, 0, size - startPos);
 
+#if DEBUG
             Logger.Debug("Resizing buffer from {0} to {1} bytes", capacity, newLen);
+#endif
 
             buffer = grown;
             capacity = (int)newLen;

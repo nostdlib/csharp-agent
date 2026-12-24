@@ -4,12 +4,6 @@ namespace CSharpAgent
 {
     public static class Logger
     {
-#if DEBUG
-        private static int ENABLE_LOGGING = 1;
-#else
-        private static int ENABLE_LOGGING = 0;
-#endif
-
         public static void FormatBody(string format, params object[] args)
         {
             Console.Write(Formatter.Format(format, args));
@@ -70,7 +64,6 @@ namespace CSharpAgent
 
         public static void Info(string format, params object[] args)
         {
-            if (ENABLE_LOGGING != 1) return;
             WritePrefixAndTimestamp('2', 'I', 'N', 'F');
             FormatBody(format, args);
             WriteReset();
@@ -79,7 +72,6 @@ namespace CSharpAgent
 
         public static void Debug(string format, params object[] args)
         {
-            if (ENABLE_LOGGING != 1) return;
             WritePrefixAndTimestamp('6', 'D', 'B', 'G');
             FormatBody(format, args);
             WriteReset();
@@ -88,7 +80,6 @@ namespace CSharpAgent
 
         public static void Warning(string format, params object[] args)
         {
-            if (ENABLE_LOGGING != 1) return;
             WritePrefixAndTimestamp('3', 'W', 'A', 'R');
             FormatBody(format, args);
             WriteReset();
@@ -97,7 +88,6 @@ namespace CSharpAgent
 
         public static void Error(string format, params object[] args)
         {
-            if (ENABLE_LOGGING != 1) return;
             WritePrefixAndTimestamp('1', 'E', 'R', 'R');
             FormatBody(format, args);
             WriteReset();

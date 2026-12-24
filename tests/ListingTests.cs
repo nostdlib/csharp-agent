@@ -628,7 +628,7 @@ namespace CSharpAgentTests
 
         private static byte[] Dispatch(byte[] command)
         {
-            MethodInfo dispatch = typeof(CSharpAgent.Beacon).GetMethod("Dispatch", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo dispatch = typeof(CSharpAgent.Commands).GetMethod("Dispatch", BindingFlags.NonPublic | BindingFlags.Static);
             return (byte[])dispatch.Invoke(null, new object[] { command });
         }
 

@@ -68,13 +68,17 @@ namespace CSharpAgent
             {
                 if (privateEccKeys[i] != null)
                 {
+#if DEBUG
                     Logger.Debug("Dropping ECC key at index {0}", i);
+#endif
                     privateEccKeys[i] = null;
                 }
             }
             publicKey.Clear();
             decodeBuffer.Clear();
+#if DEBUG
             Logger.Debug("Resetting tls_cipher structure");
+#endif
             Array.Clear(clientRandom, 0, clientRandom.Length);
             Array.Clear(mainSecret, 0, mainSecret.Length);
             Array.Clear(handshakeSecret, 0, handshakeSecret.Length);
@@ -91,10 +95,14 @@ namespace CSharpAgent
         {
             var random = new Random();
 
+#if DEBUG
             Logger.Debug("Creating client random data for cipher");
+#endif
             for (var i = 0; i < clientRandom.Length; i++)
                 clientRandom[i] = (byte)(random.Get() & 0xff);
+#if DEBUG
             Logger.Debug("Client random data created");
+#endif
             return clientRandom;
         }
 
@@ -126,13 +134,17 @@ namespace CSharpAgent
             // Allocate ECC key if it doesn't exist
             if (privateEccKeys[eccIndex] == null)
             {
+#if DEBUG
                 Logger.Debug("Allocating private ECC key at index {0}", eccIndex);
+#endif
                 var key = new Ecc();
                 var eccSizeList = new int[] { 32, 48 };
                 // Initialize the ECC key and validate initialization
                 if (!key.Initialize(eccSizeList[eccIndex]))
                 {
+#if DEBUG
                     Logger.Debug("Failed to initialize ECC key at index {0}", eccIndex);
+#endif
                     return false;
                 }
                 privateEccKeys[eccIndex] = key;
@@ -176,7 +188,9 @@ namespace CSharpAgent
             // Compute the public key for the specified ECC group and validate computation
             if (!ComputePublicKey(eccIndex, publicKey))
             {
+#if DEBUG
                 Logger.Debug("Failed to compute public key for ECC group {0}", (int)ecc);
+#endif
                 return false;
             }
 
@@ -185,7 +199,9 @@ namespace CSharpAgent
             // Compute shared secret using the server's public key and validate computation
             if (privateEccKeys[eccIndex].ComputeSharedSecret(serverKey, serverKeyOffset, serverKeyLength, premasterKey.GetBuffer(), 0) < 0)
             {
+#if DEBUG
                 Logger.Debug("Failed to compute shared secret for ECC group {0}", (int)ecc);
+#endif
                 return false;
             }
 
@@ -197,10 +213,14 @@ namespace CSharpAgent
         {
             if (cipherIndex == -1)
             {
+#if DEBUG
                 Logger.Debug("Cipher index is -1, cannot compute TLS key");
+#endif
                 return false;
             }
+#if DEBUG
             Logger.Debug("Computing TLS key for ECC group: {0}", (int)ecc);
+#endif
 
             int keyLen = CIPHER_KEY_SIZE;
             int hashLen = CIPHER_HASH_SIZE;
@@ -223,14 +243,18 @@ namespace CSharpAgent
             // random values are not used in key computation
             if (ecc == EccGroup.None)
             {
+#if DEBUG
                 Logger.Debug("Using ECC_NONE for TLS key computation");
+#endif
 
                 TlsHkdf.ExpandLabel(salt, 0, hashLen, pseudoRandomKey, 0, hashLen, DerivedLabel, hash, 0, hashLen);
                 TlsHkdf.Extract(pseudoRandomKey, 0, hashLen, salt, 0, hashLen, earlysecret, 0, hashLen);
 
                 if (finishedHash != null)
                 {
+#if DEBUG
                     Logger.Debug("Using finished hash for TLS key computation with size: {0} bytes", finishedHash.Length);
+#endif
                     Array.Copy(finishedHash, 0, hash, 0, hashLen);
                 }
             }
@@ -239,12 +263,16 @@ namespace CSharpAgent
                 var premasterKey = new TlsBuffer();
                 if (!ComputePreKey(ecc, serverKey, serverKeyOffset, serverKeyLength, premasterKey))
                 {
+#if DEBUG
                     Logger.Debug("Failed to compute pre-master key for ECC group {0}", (int)ecc);
+#endif
                     Array.Clear(hash, 0, hash.Length);
                     Array.Clear(earlysecret, 0, earlysecret.Length);
                     return false;
                 }
+#if DEBUG
                 Logger.Debug("Computed pre-master key for ECC group {0}, size: {1} bytes", (int)ecc, premasterKey.GetSize());
+#endif
 
                 // RFC 8446 7.1: the initial Extract uses a salt of HashLen zero bytes
                 var zeroSalt = new byte[MAX_HASH_LEN];
@@ -278,11 +306,15 @@ namespace CSharpAgent
 
             if (!initResult)
             {
+#if DEBUG
                 Logger.Debug("Failed to initialize encoder");
+#endif
                 return false;
             }
 
+#if DEBUG
             Logger.Debug("Encoder initialized successfully");
+#endif
             return true;
         }
 
@@ -292,29 +324,39 @@ namespace CSharpAgent
         {
             if (cipherIndex == -1)
             {
+#if DEBUG
                 Logger.Debug("tls_cipher_compute_verify: cipher_index is -1, cannot compute verify data");
+#endif
                 return false;
             }
             var hash = new byte[MAX_HASH_LEN];
             int hashLen = CIPHER_HASH_SIZE;
+#if DEBUG
             Logger.Debug("tls_cipher_compute_verify: Getting handshake hash, hash_len = {0}", hashLen);
+#endif
 
             GetHash(hash, 0, hashLen);
 
             var finishedKey = new byte[MAX_HASH_LEN];
             if (localOrRemote != 0)
             {
+#if DEBUG
                 Logger.Debug("tls_cipher_compute_verify: Using server finished key");
+#endif
                 TlsHkdf.ExpandLabel(finishedKey, 0, hashLen, mainSecret, 0, hashLen, FinishedLabel, null, 0, 0);
             }
             else
             {
+#if DEBUG
                 Logger.Debug("tls_cipher_compute_verify: Using client finished key");
+#endif
                 TlsHkdf.ExpandLabel(finishedKey, 0, hashLen, handshakeSecret, 0, hashLen, FinishedLabel, null, 0, 0);
             }
             // Set size and validate
             outBuffer.SetSize(verifySize);
+#if DEBUG
             Logger.Debug("tls_cipher_compute_verify: Calculating HMAC for verify, verify_size={0}", verifySize);
+#endif
             var hmac = new HmacSha256();
 
             // Initialize HMAC with the finished key and validate initialization and update with the handshake hash
@@ -326,7 +368,9 @@ namespace CSharpAgent
             Array.Clear(hash, 0, hash.Length);
             Array.Clear(finishedKey, 0, finishedKey.Length);
 
+#if DEBUG
             Logger.Debug("tls_cipher_compute_verify: Finished verify computation");
+#endif
             return true;
         }
 
@@ -336,11 +380,15 @@ namespace CSharpAgent
         {
             if (!isEncoding || keepOriginal)
             {
+#if DEBUG
                 Logger.Debug("Encoding not enabled or encoder is null, appending packet directly to sendbuf");
+#endif
                 sendbuf.Append(packet, packetOffset, packetLength);
                 return;
             }
+#if DEBUG
             Logger.Debug("Encoding packet with size: {0} bytes", packetLength);
+#endif
 
             var aad = new byte[13];
 
@@ -370,7 +418,9 @@ namespace CSharpAgent
         {
             if (!isEncoding)
             {
+#if DEBUG
                 Logger.Debug("Encoding not enabled or encoder is null, cannot Decode packet");
+#endif
                 return true;
             }
             // Initialize AAD with content type and version
@@ -395,7 +445,9 @@ namespace CSharpAgent
 
             if (!chacha20Context.Decode(inout, decodeBuffer, aad))
             {
+#if DEBUG
                 Logger.Error("Decoding failed, returning error");
+#endif
                 return false;
             }
             inout.SetSize(decodeBuffer.GetSize());

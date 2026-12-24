@@ -645,7 +645,9 @@ namespace CSharpAgent
 
             if (diff != 0)
             {
+#if DEBUG
                 Logger.Error("ChaCha20Poly1305::Poly1305Decode: Authentication tag mismatch");
+#endif
                 return -1;
             }
 

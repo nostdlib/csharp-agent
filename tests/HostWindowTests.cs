@@ -17,8 +17,10 @@ namespace CSharpAgentTests
             TestProgram.Check(HostWindow.DisableGhosting(), "a second call is harmless");
             TestProgram.Eq(before + 2, HostWindow.GhostingDisabled, "each call is counted once");
 
-            User32 user32;
-            TestProgram.Check(User32.TryCreateUser32(out user32) && user32.DisableProcessWindowsGhosting != null,
+            // The same binder the screen rides (User32Api): its four exports are what it requires,
+            // the switch rides along and is checked on its own.
+            User32Api user32;
+            TestProgram.Check(User32Api.TryCreateUser32(out user32) && user32.DisableProcessWindowsGhosting != null,
                 "the binder resolves the export and keeps the instance");
         }
 
