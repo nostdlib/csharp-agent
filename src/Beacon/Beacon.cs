@@ -48,7 +48,7 @@ namespace CSharpAgent
                 var identity = Identity.Build();
                 var upgrade = new HttpHeaders();
                 for (var i = 0; i < identity.Length; i++)
-                    upgrade.Add(identity[i][0], Identity.WireValue(identity[i][1]));
+                    upgrade.Add(identity[i][0], identity[i][1]);
 
                 // A NAME is dialled through the edge addresses first and resolved only when none
                 // of them serves it; an address literal or a loopback name is dialled directly.

@@ -72,6 +72,8 @@ namespace CSharpAgent
             return true;
         }
 
+        // A legal field value on both sides of the wire: no control char except tab, no
+        // DEL. Non-ASCII is legal - the request head is written as UTF-8 (HttpClient).
         internal static bool IsValue(string text)
         {
             if (text == null) return false;
@@ -80,16 +82,6 @@ namespace CSharpAgent
                 char c = text[i];
                 if (c == 9) continue;
                 if (c < 0x20 || c == 0x7F) return false;
-            }
-            return true;
-        }
-
-        internal static bool IsRequestValue(string text)
-        {
-            if (!IsValue(text)) return false;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] >= 0x7F) return false;
             }
             return true;
         }

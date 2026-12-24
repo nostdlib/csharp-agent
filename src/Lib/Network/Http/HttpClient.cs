@@ -72,7 +72,7 @@ namespace CSharpAgent
             head.Append("Connection: close\r\n\r\n");
 
             Deadline budget = Deadline.FromNow(timeoutMs);
-            byte[] bytes = Encoding.ASCII.GetBytes(head.ToString());
+            byte[] bytes = Encoding.UTF8.GetBytes(head.ToString());   // identity values carry non-ASCII names as UTF-8
             _method = method;
             NetError code = _channel.Write(bytes, 0, bytes.Length, budget.RemainingMs());
             if (code != NetError.Ok) return Fail(code);
@@ -108,7 +108,7 @@ namespace CSharpAgent
             head.Append("Connection: Upgrade\r\n\r\n");
 
             Deadline budget = Deadline.FromNow(timeoutMs);
-            byte[] bytes = Encoding.ASCII.GetBytes(head.ToString());
+            byte[] bytes = Encoding.UTF8.GetBytes(head.ToString());   // identity values carry non-ASCII names as UTF-8
             _method = "GET";
             NetError code = _channel.Write(bytes, 0, bytes.Length, budget.RemainingMs());
             if (code != NetError.Ok) return Fail(code);
@@ -227,7 +227,7 @@ namespace CSharpAgent
             for (int i = 0; i < headers.Count(); i++)
             {
                 string[] line = headers.At(i);
-                if (!HttpHeaders.IsToken(line[0]) || HttpHeaders.IsManaged(line[0]) || !HttpHeaders.IsRequestValue(line[1])) return false;
+                if (!HttpHeaders.IsToken(line[0]) || HttpHeaders.IsManaged(line[0]) || !HttpHeaders.IsValue(line[1])) return false;
             }
             return true;
         }

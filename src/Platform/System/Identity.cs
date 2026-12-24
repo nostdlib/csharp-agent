@@ -91,22 +91,9 @@ namespace CSharpAgent
             AddOptional(headers, "X-OS-Version", version);
             AddOptional(headers, "X-OS-Build", BuildNumber(version));
 
-            // SANITIZE BEFORE THE WIRE — CLR2's WebHeaderCollection.Add rejects any value
-            // char whose LOW BYTE is a control char or DEL: b = c & 0xFF is fatal when
-            // (b < 0x20 && b != tab) || b == 0x7F. Swept empirically across the whole BMP on
-            // 2.0.50727 — this exact rule, zero mismatches: Cyrillic А-П (U+0410-U+041F,
-            // low bytes 0x10-0x1F) THROW "value contains invalid control characters" while
-            // а-я pass; U+200B throws; U+0080-U+009F pass. A localized box whose machine or
-            // user name carries such letters died on POST #1 before a byte hit the network —
-            // the Win7 hunt threw the SAME popup twice because the first sanitizer kept
-            // Cyrillic. CLR4 only rejects real control chars, so this stricter rule is safe
-            // on both sides. A value that needs ANY cleaning is garbage for the wire: the
-            // OPTIONAL header is OMITTED entirely (never half-stripped — "not reported"
-            // beats a mangled name). X-Device-Id/X-Session-Id are hex+dash and can never
-            // bite; the fields that can (X-Device-Name, X-User-Id) are display metadata,
-            // not identity — the row stays keyed by X-Device-Id. The JScript agent never
-            // hits this: WinHttpRequest.SetRequestHeader validates nothing, so its Cyrillic
-            // names ride fine and the row keeps showing them after a takeover.
+            // A value the request-head writer cannot carry (a control char or DEL) omits its
+            // OPTIONAL header entirely - "not reported" beats a mangled name. Non-ASCII rides
+            // as UTF-8: a Cyrillic user or computer name reaches the C2 verbatim.
             var omitted = new List<string>();
             for (var i = headers.Count - 1; i >= 0; i--)
             {
@@ -128,17 +115,11 @@ namespace CSharpAgent
         internal static string LastCleaningNote = "";
 #endif
 
-        /// <summary>True when every char survives CLR2's header-value check: its low byte
-        /// must not be a control char (tab excepted) or DEL. Exact CLR2 rule — see the
-        /// comment at the call site.</summary>
+        /// <summary>True when the value is a legal request-header value for the agent's own
+        /// HTTP stack (HttpHeaders.IsValue): no control char except tab, no DEL.</summary>
         public static bool WireSafe(string value)
         {
-            for (var i = 0; i < value.Length; i++)
-            {
-                var b = value[i] & 0xFF;
-                if ((b < 0x20 && b != 0x09) || b == 0x7F) return false;
-            }
-            return true;
+            return HttpHeaders.IsValue(value);
         }
 
         public static bool WireSafe(char value)
@@ -148,16 +129,6 @@ namespace CSharpAgent
             return true;
         }
 
-        public static string WireValue(string value)
-        {
-            var cleaned = value.ToCharArray();
-            for (var i = 0; i < cleaned.Length; i++)
-            {
-                var c = cleaned[i];
-                cleaned[i] = c >= ' ' && c <= '~' ? c : '?';
-            }
-            return new string(cleaned);
-        }
         /// <summary>Appends an OPTIONAL identity header only when its detection produced a
         /// value — omission is the wire form of "could not detect" (agents never send empty
         /// strings or placeholders).</summary>

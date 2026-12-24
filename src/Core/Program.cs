@@ -42,9 +42,9 @@ namespace CSharpAgent
             Logger.Info("[2] H_URL {0}", beaconUrl);
 #endif
 
-            // A URL never legitimately carries control/format chars or edge whitespace —
-            // same low-byte rule the identity headers use (Identity's WireSafe logic
-            // inline - Main runs before any header exists).
+            // A URL never legitimately carries control/format chars or edge whitespace:
+            // Identity.WireSafe(char) keeps the strict low-byte rule for it (the identity
+            // header VALUES follow the looser HttpHeaders.IsValue - non-ASCII rides as UTF-8).
             var wireUrl = beaconUrl.Trim();
             for (var i = wireUrl.Length - 1; i >= 0; i--)
             {
