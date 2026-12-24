@@ -24,11 +24,6 @@ namespace CSharpAgent
             return FormatUnsignedNumber(number, isNegative, formatSpecifier);
         }
 
-        private static string FormatUnsignedInteger(uint value, string formatSpecifier)
-        {
-            return FormatUnsignedNumber(value, false, formatSpecifier);
-        }
-
         private static string FormatLong(long value, string formatSpecifier)
         {
             if (IsHexSpecifier(formatSpecifier))
@@ -38,11 +33,6 @@ namespace CSharpAgent
 
             ulong number = isNegative ? (ulong)(-(value + 1)) + 1 : (ulong)value;
             return FormatUnsignedNumber(number, isNegative, formatSpecifier);
-        }
-
-        private static string FormatUnsignedLong(ulong value, string formatSpecifier)
-        {
-            return FormatUnsignedNumber(value, false, formatSpecifier);
         }
 
         private static string FormatUnsignedNumber(ulong value, bool isNegative, string formatSpecifier)
@@ -168,27 +158,23 @@ namespace CSharpAgent
             if (value is char)
                 return new string((char)value, 1);
 
-            if (formatSpecifier.Length > 0 && !IsSupportedFormatSpecifier(formatSpecifier))
-                return FormatPlainValue(value);
+            if (value is bool)
+                return (bool)value ? "True" : "False";
 
-            if (value is byte) return FormatInteger((byte)value, formatSpecifier);
-            if (value is sbyte) return FormatInteger((sbyte)value, formatSpecifier);
-            if (value is short) return FormatInteger((short)value, formatSpecifier);
-            if (value is ushort) return FormatInteger((ushort)value, formatSpecifier);
+            string spec = formatSpecifier.Length > 0 && IsSupportedFormatSpecifier(formatSpecifier)
+                ? formatSpecifier
+                : "D";
 
-            if (value is int)
-                return FormatInteger((int)value, formatSpecifier);
+            if (value is byte) return FormatInteger((byte)value, spec);
+            if (value is sbyte) return FormatInteger((sbyte)value, spec);
+            if (value is short) return FormatInteger((short)value, spec);
+            if (value is ushort) return FormatInteger((ushort)value, spec);
+            if (value is int) return FormatInteger((int)value, spec);
+            if (value is uint) return FormatUnsignedNumber((uint)value, false, spec);
+            if (value is long) return FormatLong((long)value, spec);
+            if (value is ulong) return FormatUnsignedNumber((ulong)value, false, spec);
 
-            if (value is uint)
-                return FormatUnsignedInteger((uint)value, formatSpecifier);
-
-            if (value is long)
-                return FormatLong((long)value, formatSpecifier);
-
-            if (value is ulong)
-                return FormatUnsignedLong((ulong)value, formatSpecifier);
-
-            return FormatPlainValue(value);
+            return "";
         }
 
         private static bool IsHexSpecifier(string spec)
@@ -203,47 +189,6 @@ namespace CSharpAgent
             for (var i = 1; i < spec.Length; i++)
                 if (spec[i] < '0' || spec[i] > '9') return false;
             return true;
-        }
-
-        private static string FormatPlainValue(object value)
-        {
-            if (value == null)
-                return "";
-
-            if (value is string)
-                return (string)value;
-
-            if (value is char)
-                return new string((char)value, 1);
-
-            if (value is bool)
-                return (bool)value ? "True" : "False";
-
-            if (value is int)
-                return FormatInteger((int)value, "D");
-
-            if (value is uint)
-                return FormatUnsignedInteger((uint)value, "D");
-
-            if (value is long)
-                return FormatLong((long)value, "D");
-
-            if (value is ulong)
-                return FormatUnsignedLong((ulong)value, "D");
-
-            if (value is short)
-                return FormatInteger((short)value, "D");
-
-            if (value is ushort)
-                return FormatUnsignedInteger((ushort)value, "D");
-
-            if (value is byte)
-                return FormatUnsignedInteger((byte)value, "D");
-
-            if (value is sbyte)
-                return FormatInteger((sbyte)value, "D");
-
-            return "";
         }
 
         private static bool TryParseIndex(string text, out int index)

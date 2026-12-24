@@ -3,12 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace CSharpAgent
 {
-    internal class Console
+    internal static class Console
     {
         private static readonly int ProcessParametersOffset = IntPtr.Size == 8 ? 0x20 : 0x10;
         private static readonly int StandardOutputOffset = IntPtr.Size == 8 ? 0x28 : 0x1C;
 
-        public static uint Write(byte[] message, uint length)
+        internal static uint Write(byte[] message, uint length)
         {
             if (message == null || length == 0)
                 return 0;
@@ -36,7 +36,7 @@ namespace CSharpAgent
             return (uint)written.ToUInt64();
         }
 
-        public static uint Write(string text)
+        internal static uint Write(string text)
         {
             if (string.IsNullOrEmpty(text))
                 return 0;
@@ -50,7 +50,7 @@ namespace CSharpAgent
             while (inputIndex < text.Length)
             {
                 var bytes = new byte[4];
-                var n = WireListing.CodepointToUtf8(text, ref inputIndex, bytes, 0);
+                var n = StringUtility.CodepointToUtf8(text, ref inputIndex, bytes, 0);
 
                 if (n == 0)
                 {
@@ -72,15 +72,5 @@ namespace CSharpAgent
 
             return totalWritten;
         }
-
-        public static uint WriteFormatted(string format, params object[] args)
-        {
-            if (string.IsNullOrEmpty(format))
-                return 0;
-
-            var text = Formatter.Format(format, args);
-            return Write(text);
-        }
     }
 }
-   

@@ -36,32 +36,14 @@ namespace CSharpAgent
     internal delegate bool ResolveFn(string host, out IPAddress address);
 
     /// <summary>
-    /// How a listener NAME becomes a connection. Resolving a name needs a resolver the agent
-    /// can reach, which is exactly what some networks take away, so the agent does not depend
-    /// on one for the listeners it is built for:
-    ///
-    ///  1. The baked edge addresses come first. A content network's edge serves every hostname
-    ///     that network fronts, whichever of its addresses is dialled, because the hostname
-    ///     travels in the request itself. The agent socket-connects to each address and sends
-    ///     its request with the listener's hostname; an edge that does not serve the name
-    ///     answers with an error or drops the handshake, which means "next address".
-    ///  2. Only after every address failed does the resolver run (DNS over HTTPS), and the
-    ///     resolved address is dialled as before.
-    ///
-    /// A listener that is not fronted by that network therefore costs a few quick refusals; a
-    /// listener that is fronted needs no resolver at all. An address literal or a loopback name
-    /// takes neither path (the caller dials those directly).
-    ///
-    /// What the process remembers between dials: an edge address that carried a connection is
-    /// the first address of the next dial, and a name every edge ANSWERED without an upgrade
-    /// skips the edges from then on. A failed attempt is not an answer (the network may not be
-    /// up yet) and leaves the edges in every later dial.
-    ///
-    /// ONE pass per dial: the sequence below runs once under one clock. A dial that fails
-    /// every step is over when the sequence returns; nothing here repeats it.
-    ///
-    /// The sequence is one method over two callables, so it is the same code in the agent
-    /// (real transports) and in its tests (recording stand-ins).
+    /// How a listener NAME becomes a connection: the baked edge addresses first (a content
+    /// network's edge serves every hostname it fronts — the name travels in the request), the
+    /// resolver (DNS over HTTPS) only after every edge failed. An address literal or a loopback
+    /// name takes neither path (the caller dials those directly). An edge that carried a
+    /// connection is the first address of the next dial; a name every edge ANSWERED without an
+    /// upgrade skips the edges from then on (a failed attempt is no answer — the network may
+    /// not be up yet). ONE pass per dial under one clock; nothing here repeats it.
+    /// One method over two callables, so the same code runs in the agent and its tests.
     /// </summary>
     internal static class DialPlan
     {
@@ -80,54 +62,10 @@ namespace CSharpAgent
         /// <summary>Handshake and answer on one resolver server.</summary>
         internal const int DnsReadMs = 10000;
 
-        /// <summary>A monotonic deadline every wait of one dial is cut to.</summary>
-        internal sealed class Budget
-        {
-            private readonly int _end;
-
-            private Budget(int end)
-            {
-                _end = end;
-            }
-
-            internal static Budget FromNow(int timeoutMs)
-            {
-                return new Budget(unchecked(Environment.TickCount + timeoutMs));
-            }
-
-            /// <summary>Milliseconds left, 0 once the clock ran out.</summary>
-            internal int RemainingMs()
-            {
-                int left = unchecked(_end - Environment.TickCount);
-                return left < 0 ? 0 : left;
-            }
-
-            internal bool Expired()
-            {
-                return RemainingMs() == 0;
-            }
-
-            /// <summary>The wait to use: the wish, never more than the budget leaves.</summary>
-            internal int Bound(int wishMs)
-            {
-                int left = RemainingMs();
-                return left < wishMs ? left : wishMs;
-            }
-        }
-
-        /// <summary>The wait to use under an optional budget: the wish itself without one.</summary>
-        internal static int Bound(int wishMs, Budget budget)
-        {
-            return budget == null ? wishMs : budget.Bound(wishMs);
-        }
-
         /// <summary>The baked edge addresses, in dial order: Cloudflare anycast, one from each
-        /// of five ranges so that a block aimed at one range leaves the others. Each edge serves
-        /// every hostname Cloudflare fronts. The dial_plan.h of the PIC agent is the one source
-        /// of this list; the PowerShell agent carries the same copy. They are written here as
-        /// they read: the PIC agent stores them as network-order integers, and this agent's
-        /// <see cref="IPAddress"/> takes the numeric address (first octet first), so a constant
-        /// copied from it would name another machine.</summary>
+        /// of five ranges so that a block aimed at one range leaves the others. The dial_plan.h
+        /// of the PIC agent is the one source of this list; written as text because this
+        /// agent's <see cref="IPAddress"/> takes the numeric address (first octet first).</summary>
         internal const int EdgeAddressCount = 5;
 
         private static readonly string[] EdgeAddressText =
@@ -157,24 +95,11 @@ namespace CSharpAgent
         /// <see cref="NetError.Timeout"/> when the clock ran out, the resolver's
         /// <see cref="NetError.ResolveFailed"/> when it failed, otherwise the last dial's
         /// failure.</summary>
-        /// <param name="host">Listener hostname (not an address literal: the caller dials those
-        /// directly).</param>
-        /// <param name="edges">Edge addresses to try, in order.</param>
-        /// <param name="memory">What this process remembers (optional).</param>
         /// <param name="budget">The dial's clock (optional).</param>
         /// <param name="trace">Filled with what the dial did (optional; without it nothing is
         /// remembered as refused, since only its answers can tell a refusal from a
         /// failure).</param>
-        /// <param name="dialAddress">Dials one address; its <paramref name="isEdge"/> argument
-        /// tells which waits apply.</param>
-        /// <param name="resolve">The resolver.</param>
-        /// <remarks>Order of attempts: the remembered edge, when an earlier dial of this process
-        /// was accepted by one; every edge address in order (unless the memory says they all
-        /// answered this listener without an upgrade before); the resolver, then the resolved
-        /// address. The edges are left out of later dials only when every one of them ANSWERED,
-        /// and none of the answers was an upgrade. A clock that runs out ends the dial at once,
-        /// between attempts.</remarks>
-        internal static NetError Run(string host, IPAddress[] edges, DialMemory memory, Budget budget,
+        internal static NetError Run(string host, IPAddress[] edges, DialMemory memory, Deadline? budget,
             DialTrace trace, DialAddressFn dialAddress, ResolveFn resolve)
         {
             if (trace != null)
@@ -235,9 +160,9 @@ namespace CSharpAgent
             return Attempt(host, resolved, false, dialAddress);
         }
 
-        private static bool Expired(Budget budget, string host)
+        private static bool Expired(Deadline? budget, string host)
         {
-            if (budget == null || !budget.Expired()) return false;
+            if (budget == null || budget.Value.RemainingMs() != 0) return false;
 #if DEBUG
             Logger.Info("[dial] the clock of the dial to {0} ran out", host);
 #endif

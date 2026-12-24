@@ -28,12 +28,6 @@ namespace CSharpAgent
             return Marshal.GetDelegateForFunctionPointer(ptrExport, typeof(TDelegate)) as TDelegate;
         }
 
-        public static IntPtr ResolveFromModuleByHash(string moduleName, ulong exportHash)
-        {
-            IntPtr moduleBase = ResolveModuleFromPeb(moduleName);
-            return ResolveExportByHash(moduleBase, exportHash);
-        }
-
         private static IntPtr ResolveFromProcessModules(string moduleName)
         {
             try
