@@ -38,6 +38,7 @@ namespace CSharpAgent
         internal const int FileNamesInformation = 12;
         internal const int FileDispositionInformation = 13;
         internal const int FilePositionInformation = 14;
+        internal const int FileAttributeTagInformation = 35;
 
         internal const uint FileAttributeReadOnly = 0x00000001;
         internal const uint FileAttributeHidden = 0x00000002;

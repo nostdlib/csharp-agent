@@ -189,7 +189,9 @@ namespace CSharpAgent
             finally { nt.RtlFreeUnicodeString(ref ntName); }
         }
 
-        // The file attributes of the path itself, a link included (never its target).
+        // The file attributes of the path itself, a link included (never its target): the path
+        // is opened as the reparse point it may be, with neither the directory nor the
+        // non-directory option, and asked by handle.
         internal static bool TryGetAttributes(string path, out uint attributes)
         {
             attributes = 0;
@@ -213,17 +215,32 @@ namespace CSharpAgent
                     objAttr.Length = (uint)Marshal.SizeOf(typeof(OBJECT_ATTRIBUTES));
                     objAttr.ObjectName = namePtr;
                     objAttr.Attributes = FileInformation.OBJ_CASE_INSENSITIVE;
-                    objAttr.RootDirectory = IntPtr.Zero;
+                    var ioStatusBlock = new IO_STATUS_BLOCK();
+                    var allocationSize = 0L;
 
-                    var fileBasicInfo = Marshal.AllocHGlobal(40);
+                    IntPtr handle;
+                    var status = nt.ZwCreateFile(out handle, FileInformation.FILE_READ_ATTRIBUTES | FileInformation.SYNCHRONIZE,
+                        ref objAttr, ref ioStatusBlock, ref allocationSize, 0, FileInformation.FILE_SHARE_ALL,
+                        FileInformation.FILE_OPEN, FileInformation.FILE_OPEN_REPARSE_POINT | FileInformation.FILE_SYNCHRONOUS_IO_NONALERT,
+                        IntPtr.Zero, 0);
+                    if (status != 0)
+                        return false;
+
+                    var tagInfo = Marshal.AllocHGlobal(8);   // FILE_ATTRIBUTE_TAG_INFORMATION
                     try
                     {
-                        if (nt.ZwQueryAttributesFile(ref objAttr, fileBasicInfo) != 0)
+                        var queryIo = new IO_STATUS_BLOCK();
+                        if (nt.ZwQueryInformationFile(handle, ref queryIo, tagInfo, 8,
+                                FileInformation.FileAttributeTagInformation) != 0)
                             return false;
-                        attributes = (uint)Marshal.ReadInt32(fileBasicInfo, 32);
+                        attributes = (uint)Marshal.ReadInt32(tagInfo, 0);
                         return true;
                     }
-                    finally { Marshal.FreeHGlobal(fileBasicInfo); }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(tagInfo);
+                        nt.ZwClose(handle);
+                    }
                 }
                 finally { Marshal.FreeHGlobal(namePtr); }
             }

@@ -169,7 +169,7 @@ namespace CSharpAgentTests
                 Refused(Dispatch(PanelWrite.WriteCommand(System.IO.Path.Combine(fx.Root, "no-such-dir", "file.bin"), 0, First, new byte[] { 1 }, Corr)),
                     68, "a write into a missing directory");
                 Refused(Dispatch(PanelWrite.WriteCommand(fx.Root, 0, First, new byte[] { 1 }, Corr)), 89, "a write onto a directory");
-                Refused(Dispatch(PanelWrite.CreateDirectoryCommand(System.IO.Path.Combine(fx.Root, "no-such-dir"), Corr)), 68, "CreateDirectory under a missing parent");
+                Refused(Dispatch(PanelWrite.CreateDirectoryCommand(System.IO.Path.Combine(fx.Root, "no-such-dir", "child"), Corr)), 68, "CreateDirectory under a missing parent");
                 Refused(Dispatch(PanelWrite.DeleteFileCommand(System.IO.Path.Combine(fx.Root, "gone.bin"), Corr)), 68, "DeleteFile of a missing file");
                 Refused(Dispatch(PanelWrite.DeleteFileCommand(fx.Root, Corr)), 89, "DeleteFile of a directory");
             }
