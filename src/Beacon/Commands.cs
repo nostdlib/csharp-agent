@@ -508,10 +508,20 @@ namespace CSharpAgent
                 return Refuse(FsErrorCode.MalformedCommand, "0x10 DeleteFile", out body);
 
             uint status;
-            if (!File.Delete(path, out status))
-                return Refuse(FsErrorCode.CauseOf(status, FsErrorCode.DeleteFailed), "0x10 DeleteFile", out body);
-            body = new byte[0];
-            return 0;
+            if (File.Delete(path, out status))
+            {
+                body = new byte[0];
+                return 0;
+            }
+            // a link to a directory is opened as the reparse point but refused as a file:
+            // it is taken in the directory's shape, still as the link
+            if (FsErrorCode.CauseOf(status, FsErrorCode.DeleteFailed) == FsErrorCode.IsDirectory && Directory.IsLink(path)
+                && Directory.Delete(path, out status))
+            {
+                body = new byte[0];
+                return 0;
+            }
+            return Refuse(FsErrorCode.CauseOf(status, FsErrorCode.DeleteFailed), "0x10 DeleteFile", out body);
         }
 
         // The UTF-16LE path at offset, '/' taken as '\', stopped at its wide NUL; next is where

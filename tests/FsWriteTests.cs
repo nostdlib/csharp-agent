@@ -268,7 +268,7 @@ namespace CSharpAgentTests
                 string target = fx.Dir("target");
                 string keep = fx.FileOf(System.IO.Path.Combine("target", "keep.bin"), 3);
                 string link = System.IO.Path.Combine(fx.Root, "junction");
-                if (!MakeJunction(link, target))
+                if (!MakeLink("mklink /J", link, target))
                 {
                     TestProgram.Check(true, "mklink unavailable here - the junction case not exercised");
                     return;
@@ -296,16 +296,33 @@ namespace CSharpAgentTests
                 System.IO.File.SetAttributes(locked, System.IO.File.GetAttributes(locked) | System.IO.FileAttributes.ReadOnly);
                 Refused(Dispatch(PanelWrite.DeleteFileCommand(locked, Corr)), 67, "a read-only file is refused, its attribute untouched");
                 TestProgram.Check(System.IO.File.Exists(locked), "...and still there");
+
+                // a directory symlink: the file form is refused as a directory, the link is taken
+                // in the directory's shape - still as the link
+                string target = fx.Dir("dirlink-target");
+                string keep = fx.FileOf(System.IO.Path.Combine("dirlink-target", "keep.bin"), 2);
+                string link = System.IO.Path.Combine(fx.Root, "dirlink");
+                if (MakeLink("mklink /D", link, target))
+                {
+                    byte[] taken = Dispatch(PanelWrite.DeleteFileCommand(link, Corr));
+                    TestProgram.Eq(0u, Status(taken), "DeleteFile of a directory symlink: status 0, the link taken as a link");
+                    TestProgram.Check(!System.IO.Directory.Exists(link), "...the link is gone");
+                    TestProgram.Check(System.IO.File.Exists(keep), "...its target's content is not");
+                }
+                else
+                    TestProgram.Check(true, "mklink /D unavailable here - the directory-symlink case not exercised");
             }
         }
 
         // ── helpers ──
 
-        private static bool MakeJunction(string link, string target)
+        // A link of the kind $mklink names ("mklink /J", "mklink /D") from $link to $target;
+        // false when the box cannot make it (the symlink privilege, a missing cmd).
+        private static bool MakeLink(string mklink, string link, string target)
         {
             try
             {
-                ProcessStartInfo start = new ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + target + "\"");
+                ProcessStartInfo start = new ProcessStartInfo("cmd.exe", "/c " + mklink + " \"" + link + "\" \"" + target + "\"");
                 start.UseShellExecute = false;
                 start.CreateNoWindow = true;
                 using (Process process = Process.Start(start))
