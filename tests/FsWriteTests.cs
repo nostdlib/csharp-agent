@@ -166,10 +166,11 @@ namespace CSharpAgentTests
         {
             using (TestProgram.Fixture fx = TestProgram.Fixture.Create())
             {
-                Refused(Dispatch(PanelWrite.WriteCommand(System.IO.Path.Combine(fx.Root, "no-such-dir", "file.bin"), 0, First, new byte[] { 1 }, Corr)),
+                string missing = System.IO.Path.Combine(fx.Root, "no-such-dir");
+                Refused(Dispatch(PanelWrite.WriteCommand(System.IO.Path.Combine(missing, "file.bin"), 0, First, new byte[] { 1 }, Corr)),
                     68, "a write into a missing directory");
                 Refused(Dispatch(PanelWrite.WriteCommand(fx.Root, 0, First, new byte[] { 1 }, Corr)), 89, "a write onto a directory");
-                Refused(Dispatch(PanelWrite.CreateDirectoryCommand(System.IO.Path.Combine(fx.Root, "no-such-dir", "child"), Corr)), 68, "CreateDirectory under a missing parent");
+                Refused(Dispatch(PanelWrite.CreateDirectoryCommand(System.IO.Path.Combine(missing, "child"), Corr)), 68, "CreateDirectory under a missing parent");
                 Refused(Dispatch(PanelWrite.DeleteFileCommand(System.IO.Path.Combine(fx.Root, "gone.bin"), Corr)), 68, "DeleteFile of a missing file");
                 Refused(Dispatch(PanelWrite.DeleteFileCommand(fx.Root, Corr)), 89, "DeleteFile of a directory");
             }
@@ -215,9 +216,10 @@ namespace CSharpAgentTests
             using (TestProgram.Fixture fx = TestProgram.Fixture.Create())
             {
                 string root = fx.Dir("tree");
-                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "a", "b"));
-                System.IO.File.WriteAllBytes(System.IO.Path.Combine(root, "a", "b", "deep.bin"), new byte[3]);
-                System.IO.File.WriteAllBytes(System.IO.Path.Combine(root, "a", "mid.bin"), new byte[3]);
+                string a = System.IO.Path.Combine(root, "a");
+                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(a, "b"));
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(System.IO.Path.Combine(a, "b"), "deep.bin"), new byte[3]);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(a, "mid.bin"), new byte[3]);
                 System.IO.File.WriteAllBytes(System.IO.Path.Combine(root, "top.bin"), new byte[3]);
                 System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "c"));
                 // deep.bin, b, mid.bin, a, top.bin, c - six entries, the root not counted
@@ -292,9 +294,11 @@ namespace CSharpAgentTests
                 TestProgram.Eq(8, frame.Length, "...with no body");
                 TestProgram.Check(!System.IO.File.Exists(file), "...and the file is gone");
 
+                // a read-only file is refused with STATUS_CANNOT_DELETE, a status no cause names:
+                // the delete's own site code answers, as on the PIC agent
                 string locked = fx.FileOf("locked.bin", 4);
                 System.IO.File.SetAttributes(locked, System.IO.File.GetAttributes(locked) | System.IO.FileAttributes.ReadOnly);
-                Refused(Dispatch(PanelWrite.DeleteFileCommand(locked, Corr)), 67, "a read-only file is refused, its attribute untouched");
+                Refused(Dispatch(PanelWrite.DeleteFileCommand(locked, Corr)), 51, "a read-only file is refused, its attribute untouched");
                 TestProgram.Check(System.IO.File.Exists(locked), "...and still there");
 
                 // a directory symlink: the file form is refused as a directory, the link is taken
