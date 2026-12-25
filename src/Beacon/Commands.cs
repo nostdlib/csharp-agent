@@ -185,7 +185,54 @@ namespace CSharpAgent
                 }
 #endif
             }
+            if (command[0] == 13 || command[0] == 14 || command[0] == 15 || command[0] == 16)
+            {
+                byte[] body;
+                try
+                {
+                    uint status;
+                    if (command[0] == 13)
+                        status = WriteFile(command, out body);
+                    else if (command[0] == 14)
+                        status = CreateDirectory(command, out body);
+                    else if (command[0] == 15)
+                        status = DeleteDirectory(command, out body);
+                    else
+                        status = DeleteFile(command, out body);
+                    return ReplyWithBody(status, corrId, body);
+                }
+#if DEBUG
+                catch (Exception ex)
+                {
+                    Logger.Error("[exit] fs {0} threw {1}", OpName(command[0]), ex.Message);
+                }
+#else
+                catch (Exception)
+                {
+                }
+#endif
+                // the failure site's own cause: the parser or the platform said nothing more
+                return ReplyWithBody(1, corrId, CauseBody(SiteOf(command[0])));
+            }
             return Reply(2, corrId);
+        }
+
+        private static string OpName(byte op)
+        {
+            return op == 13 ? "0x0D WriteFile" : op == 14 ? "0x0E CreateDirectory" : op == 15 ? "0x0F DeleteDirectory" : "0x10 DeleteFile";
+        }
+
+        private static uint SiteOf(byte op)
+        {
+            return op == 13 ? FsErrorCode.WriteFailed : op == 14 ? FsErrorCode.CreateDirFailed
+                : op == 15 ? FsErrorCode.DeleteDirFailed : FsErrorCode.DeleteFailed;
+        }
+
+        private static byte[] CauseBody(uint cause)
+        {
+            var body = new byte[4];
+            BinaryWriter.WriteU32(body, 0, cause);
+            return body;
         }
 
         private static byte[] Reply(uint status, uint corrId)
@@ -207,8 +254,13 @@ namespace CSharpAgent
 
         // file system commands
         private const ulong MaxFileChunkSize = 16UL * 1024 * 1024;
+        private const ulong MaxWriteChunkSize = 16UL * 1024 * 1024;   // one 0x0D chunk, refused above this, never clamped
         private const ulong HashPassCeiling = 0xffff;
         private const int MaxPathUnits = 2048;
+        private const byte OpenWrite = File.ModeWrite;       // the open flags 0x0D's mode byte carries
+        private const byte OpenAppend = File.ModeAppend;
+        private const byte OpenCreate = File.ModeCreate;
+        private const byte OpenTruncate = File.ModeTruncate;
 
         private static uint ListDirectory(byte[] command, out byte[] body)
         {
@@ -261,11 +313,15 @@ namespace CSharpAgent
 
         private static uint Refuse(uint cause, out byte[] body)
         {
+            return Refuse(cause, "0x05 ListDirectory", out body);
+        }
+
+        private static uint Refuse(uint cause, string what, out byte[] body)
+        {
 #if DEBUG
-            Logger.Error("[fs] 0x05 ListDirectory refused - replying status 1 with cause {0}", cause);
+            Logger.Error("[fs] {0} refused - replying status 1 with cause {1}", what, cause);
 #endif
-            body = new byte[4];
-            BinaryWriter.WriteU32(body, 0, cause);
+            body = CauseBody(cause);
             return 1;
         }
 
@@ -343,6 +399,147 @@ namespace CSharpAgent
                 return digest;
             }
             finally { file.Close(); }
+        }
+
+        // WriteFile (0x0D): [size u64][offset u64][mode u8][path][size bytes]. One chunk of an
+        // upload: the file is opened per chunk (create/truncate as the mode says), put at the
+        // absolute offset unless appending, and the count written is the reply. A chunk of no
+        // data is how an empty file is made.
+        private static uint WriteFile(byte[] command, out byte[] body)
+        {
+            if (command.Length < 5 + 17)
+                return Refuse(FsErrorCode.MalformedCommand, "0x0D WriteFile", out body);
+
+            var size = BinaryReader.ReadU64(command, 5);
+            var offset = BinaryReader.ReadU64(command, 13);
+            var mode = (byte)(command[21] & (OpenWrite | OpenAppend | OpenCreate | OpenTruncate));
+            var truncating = (mode & OpenTruncate) != 0;
+            if ((mode & (OpenWrite | OpenAppend)) == 0
+                || (truncating && ((mode & OpenWrite) == 0 || (mode & OpenAppend) != 0 || offset != 0))
+                || size > MaxWriteChunkSize)
+                return Refuse(FsErrorCode.MalformedCommand, "0x0D WriteFile", out body);
+
+            int next;
+            bool tooLong;
+            string path = DecodePathAt(command, 22, out next, out tooLong);
+            if (tooLong)
+                return Refuse(FsErrorCode.PathTooLong, "0x0D WriteFile", out body);
+            if (path == null || path.Length == 0 || (ulong)(command.Length - next) != size)
+                return Refuse(FsErrorCode.MalformedCommand, "0x0D WriteFile", out body);
+
+            var file = File.Open(path, mode);
+            if (file == null)
+                return Refuse(FsErrorCode.CauseOf(File.LastOpenStatus, FsErrorCode.OpenFailed), "0x0D WriteFile", out body);
+            try
+            {
+                if (offset > 0 && (mode & OpenAppend) == 0)
+                {
+                    uint status;
+                    if (!file.SetOffset(offset, out status))
+                        return Refuse(FsErrorCode.CauseOf(status, FsErrorCode.SeekFailed), "0x0D WriteFile", out body);
+                }
+
+                ulong written = 0;
+                if (size > 0)
+                {
+                    uint status;
+                    var count = file.Write(command, next, (int)size, out status);
+                    if (count < 0)
+                        return Refuse(FsErrorCode.CauseOf(status, FsErrorCode.WriteFailed), "0x0D WriteFile", out body);
+                    written = (ulong)count;
+                }
+
+                body = new byte[8];
+                BinaryWriter.WriteU64(body, 0, written);
+                return 0;
+            }
+            finally { file.Close(); }
+        }
+
+        // CreateDirectory (0x0E): [path]. The one directory named; a missing parent is not made.
+        private static uint CreateDirectory(byte[] command, out byte[] body)
+        {
+            int next;
+            bool tooLong;
+            string path = DecodePathAt(command, 5, out next, out tooLong);
+            if (tooLong)
+                return Refuse(FsErrorCode.PathTooLong, "0x0E CreateDirectory", out body);
+            if (path == null || path.Length == 0 || next != command.Length)
+                return Refuse(FsErrorCode.MalformedCommand, "0x0E CreateDirectory", out body);
+
+            uint status;
+            if (!Directory.Create(path, out status))
+                return Refuse(FsErrorCode.CauseOf(status, FsErrorCode.CreateDirFailed), "0x0E CreateDirectory", out body);
+            body = new byte[0];
+            return 0;
+        }
+
+        // DeleteDirectory (0x0F): [path][flags u8]; bit 0 of flags takes the whole tree. The reply
+        // counts the entries taken and the ones left behind; a refusal carries its cause first.
+        private static uint DeleteDirectory(byte[] command, out byte[] body)
+        {
+            int next;
+            bool tooLong;
+            string path = DecodePathAt(command, 5, out next, out tooLong);
+            if (tooLong)
+                return Refuse(FsErrorCode.PathTooLong, "0x0F DeleteDirectory", out body);
+            if (path == null || path.Length == 0 || next < 0 || next + 1 != command.Length)
+                return Refuse(FsErrorCode.MalformedCommand, "0x0F DeleteDirectory", out body);
+
+            uint deleted, failed;
+            var cause = TreeDelete.Remove(path, (command[next] & TreeDelete.Recursive) != 0, out deleted, out failed);
+            body = new byte[cause == 0 ? 8 : 12];
+            if (cause != 0)
+                BinaryWriter.WriteU32(body, 0, cause);
+            BinaryWriter.WriteU32(body, cause == 0 ? 0 : 4, deleted);
+            BinaryWriter.WriteU32(body, cause == 0 ? 4 : 8, failed);
+            return cause == 0 ? 0u : 1u;
+        }
+
+        // DeleteFile (0x10): [path]. A link goes as the link; a directory is refused unread.
+        private static uint DeleteFile(byte[] command, out byte[] body)
+        {
+            int next;
+            bool tooLong;
+            string path = DecodePathAt(command, 5, out next, out tooLong);
+            if (tooLong)
+                return Refuse(FsErrorCode.PathTooLong, "0x10 DeleteFile", out body);
+            if (path == null || path.Length == 0 || next != command.Length)
+                return Refuse(FsErrorCode.MalformedCommand, "0x10 DeleteFile", out body);
+
+            uint status;
+            if (!File.Delete(path, out status))
+                return Refuse(FsErrorCode.CauseOf(status, FsErrorCode.DeleteFailed), "0x10 DeleteFile", out body);
+            body = new byte[0];
+            return 0;
+        }
+
+        // The UTF-16LE path at offset, '/' taken as '\', stopped at its wide NUL; next is where
+        // that terminator ends. Null with tooLong set when the path runs past MaxPathUnits, null
+        // without it when the terminator never comes.
+        private static string DecodePathAt(byte[] command, int offset, out int next, out bool tooLong)
+        {
+            next = -1;
+            tooLong = false;
+            char[] path = new char[MaxPathUnits];
+            int length = 0;
+
+            for (var i = offset; i + 1 < command.Length; i += 2)
+            {
+                if (length >= MaxPathUnits)
+                {
+                    tooLong = true;
+                    return null;
+                }
+                var c = (char)(command[i] | (command[i + 1] << 8));
+                if (c == '\0')
+                {
+                    next = i + 2;
+                    return new string(path, 0, length);
+                }
+                path[length++] = c == '/' ? '\\' : c;
+            }
+            return null;
         }
 
         private static string DecodePath(byte[] command, int offset)
