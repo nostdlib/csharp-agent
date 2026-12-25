@@ -156,6 +156,27 @@ namespace CSharpAgent
                 }
 #endif
             }
+            if (command[0] == 13)
+            {
+                try
+                {
+                    byte[] body;
+                    return ReplyWithBody(PutFileContent(command, out body), corrId, body);
+                }
+
+#if DEBUG
+                catch (Exception ex)
+                {
+                    Logger.Error("[exit] fs 0x0D threw {0}", ex.Message);
+                    return Reply(1, corrId);
+                }
+#else
+                catch (Exception)
+                {
+                    return Reply(1, corrId);
+                }
+#endif
+            }
             if (command[0] == 8 || command[0] == 9)
             {
                 try
@@ -209,6 +230,9 @@ namespace CSharpAgent
         private const ulong MaxFileChunkSize = 16UL * 1024 * 1024;
         private const ulong HashPassCeiling = 0xffff;
         private const int MaxPathUnits = 2048;
+        // [size:u64][offset:u64][mode:u8] - a write's fields, everything before its path
+        private const int WriteHeaderSize = 8 + 8 + 1;
+        private const int WriteModeMask = File.ModeWrite | File.ModeAppend | File.ModeCreate | File.ModeTruncate;
 
         private static uint ListDirectory(byte[] command, out byte[] body)
         {
@@ -263,6 +287,17 @@ namespace CSharpAgent
         {
 #if DEBUG
             Logger.Error("[fs] 0x05 ListDirectory refused - replying status 1 with cause {0}", cause);
+#endif
+            body = new byte[4];
+            BinaryWriter.WriteU32(body, 0, cause);
+            return 1;
+        }
+
+        // A write's refusal: the same tail as a listing's, under its own log line.
+        private static uint RefuseWrite(uint cause, out byte[] body)
+        {
+#if DEBUG
+            Logger.Error("[fs] 0x0D PutFileContent refused - replying status 1 with cause {0}", cause);
 #endif
             body = new byte[4];
             BinaryWriter.WriteU32(body, 0, cause);
@@ -345,6 +380,82 @@ namespace CSharpAgent
             finally { file.Close(); }
         }
 
+        // Put file content: one chunk of an upload, written where its offset says. The body of
+        // a reply is [bytesWritten:u64] - 0 for a chunk that carries no data, which is how an
+        // empty file is created.
+        private static uint PutFileContent(byte[] command, out byte[] body)
+        {
+            WriteRequest request;
+            if (!ParseWriteRequest(command, 5, command.Length - 5, out request))
+                return RefuseWrite(FsErrorCode.MalformedCommand, out body);
+
+            string path = DecodePath(command, 5 + WriteHeaderSize);
+            if (path == null)
+                return RefuseWrite(FsErrorCode.PathTooLong, out body);
+
+            var file = File.Open(path, request.Mode);
+            if (file == null)
+                return RefuseWrite(FsErrorCode.CauseOf(File.LastOpenStatus, FsErrorCode.OpenFailed), out body);
+            try
+            {
+                // An append always lands at the end; every other mode writes where told.
+                if (request.Offset > 0 && (request.Mode & File.ModeAppend) == 0 && !file.SetOffset(request.Offset))
+                    return RefuseWrite(FsErrorCode.SeekFailed, out body);
+
+                var written = 0;
+                if (request.DataLength > 0)
+                {
+                    uint status;
+                    written = file.Write(command, request.DataOffset, request.DataLength, out status);
+                    if (written < 0)
+                        return RefuseWrite(FsErrorCode.CauseOf(status, FsErrorCode.WriteFailed), out body);
+                }
+
+                body = new byte[8];
+                BinaryWriter.WriteU64(body, 0, (ulong)written);
+                return 0;
+            }
+            finally { file.Close(); }
+        }
+
+        // Splits and validates a PutFileContent payload. False when the frame is truncated, carries
+        // an empty or unterminated path, names a mode without Write or Append, or names a truncate
+        // the request could not follow through (no Write, with Append, or at a non-zero offset - each
+        // would empty the file before a step that can still fail), or when its size differs from the
+        // data present or is above the chunk ceiling: a clamped write would store partial data.
+        private static bool ParseWriteRequest(byte[] command, int offset, int length, out WriteRequest request)
+        {
+            request.Size = 0;
+            request.Offset = 0;
+            request.Mode = 0;
+            request.DataOffset = 0;
+            request.DataLength = 0;
+            if (length < WriteHeaderSize + 2)
+                return false;
+
+            request.Size = BinaryReader.ReadU64(command, offset);
+            request.Offset = BinaryReader.ReadU64(command, offset + 8);
+            request.Mode = command[offset + WriteHeaderSize - 1] & WriteModeMask;
+            if ((request.Mode & (File.ModeWrite | File.ModeAppend)) == 0)
+                return false;
+            if ((request.Mode & File.ModeTruncate) != 0 &&
+                ((request.Mode & File.ModeWrite) == 0 || (request.Mode & File.ModeAppend) != 0 || request.Offset != 0))
+                return false;
+
+            // The path ends at the first all-zero CHAR16 unit; the data follows it.
+            int maxUnits = (length - WriteHeaderSize) / 2;
+            int units = 0;
+            while (units < maxUnits &&
+                   (command[offset + WriteHeaderSize + units * 2] | command[offset + WriteHeaderSize + units * 2 + 1]) != 0)
+                units++;
+            if (units == 0 || units >= maxUnits)
+                return false;
+
+            request.DataOffset = offset + WriteHeaderSize + (units + 1) * 2;
+            request.DataLength = length - WriteHeaderSize - (units + 1) * 2;
+            return request.Size <= MaxFileChunkSize && (ulong)request.DataLength == request.Size;
+        }
+
         private static string DecodePath(byte[] command, int offset)
         {
             char[] path = new char[MaxPathUnits];
@@ -361,6 +472,16 @@ namespace CSharpAgent
         }
     }
 
+
+    // One parsed PutFileContent request: [size:u64][offset:u64][mode:u8][CHAR16 path, NUL-terminated][data].
+    internal struct WriteRequest
+    {
+        internal ulong Size;        // the data bytes the request says it carries
+        internal ulong Offset;      // where the data lands (an append ignores it)
+        internal int Mode;          // File's open flags, masked to the four a write may carry
+        internal int DataOffset;    // command offset of the data
+        internal int DataLength;    // data bytes actually present
+    }
 
     internal sealed class JpegBuffer
     {

@@ -172,6 +172,7 @@ Nothing of `System.Net` is used: the socket layer opens AFD endpoints through nt
 | `0x05` | ListDirectory | `[path UTF-16LE + NUL][block]`; an empty path lists the drives. The block is the panel's paging: OPEN `[1][maxEntries u32]`, NEXT `[2][cursor u64]`, CLOSE `[3][cursor u64]`. The body of a reply: a directory that fits one page is `[count u32][format u32 = 3][entries]`; a larger one arrives page by page, `[count][format 4][cursor u64][flags u32][entries]` (flags bit 0 = more follow), each page cut at the entry count asked for — never above 65536 —, 1 MiB of entries or 5 s of reading, and every NEXT hands the cursor back. At most four listings are open at once (the one read longest ago gives up its slot); CLOSE answers the bare status word, a listing closes with its last page, and a session that ends closes them all. A failure is status `1` with a cause in the body: 67 access denied, 68 path not found, 69 device gone, 59 path too long, 66 malformed command. |
 | `0x06` | ReadFile | `[count u64][offset u64][path]`. Status 0 with the body `[bytesRead u64][data]`; at most 16 MiB a command. |
 | `0x07` | HashFile | `[count u64][offset u64][path]`. Status 0 with the body `[SHA-256 32 bytes]` of `count` bytes from `offset` — the whole file when count is 0. |
+| `0x0D` | WriteFile | `[size u64][offset u64][mode u8][path][data]` — one chunk of an upload. `mode` carries the agent's own open flags (Write `0x02`, Append `0x04`, Create `0x08`, Truncate `0x10`; every other bit is dropped), so the panel says whether a missing file is created and an existing one emptied; the path arrives with `/` separators and the data follows its terminator. Status 0 with the body `[bytesWritten u64]` — a chunk of no data is valid, it is how an empty file is created. A failure is status `1` with a cause in the body: 67 access denied, 68 path not found, 69 device gone, 59 path too long, 50 open failed, 53 write failed, 57 the offset could not be set, 66 malformed command (a mode without Write or Append, a truncate without Write, with Append or at a non-zero offset, an empty or unterminated path, a size that differs from the data present or is above 16 MiB). |
 | `0x0A` | Exit | Kills the host process (and any agent injected into it). No reply. |
 | `0x0B` | UpgradeNetFramework | Status `2`: the deserialization upgrade is the JScript agent's, this breed is already loaded. |
 | `0x0C` | UpgradeNative | Payload after the opcode: `[binLen:u32le][PIC binary][NAME=value env lines]`. The PIC bytes ride the command; `W_URL` (the listener the injected WebSocket agent reads from the process env) is the only current env line. Status `0` = injected (the agent stays resident), `1` = failed or nothing to inject. |
@@ -211,6 +212,9 @@ them opens a socket.
 - **The listing tests** create directories and read them back through a transliteration of the
   panel's own parser: the request block, an entry's wire bytes, whole listings, pages, the
   cursor table and the page limits.
+- **The write tests** send PutFileContent chunk by chunk and read each file back from disk: the
+  chunk that creates it, the one after it at its offset, truncate and append, the chunk that
+  carries no data, and every shape the command refuses.
 - **The dial tests** run the dial sequence against recording stand-ins for the connector and
   the resolver: the order of the attempts, the remembered edge, the skipped edges, what is and
   is not an answer, and the clock cutting between attempts and inside each one.

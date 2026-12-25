@@ -46,6 +46,20 @@ namespace CSharpAgentTests
                 ListingTests.PageStopsAtItsTimeBudget,
                 ListingTests.WideDirectoryArrivesInBoundedPages,
 
+                // PutFileContent (WriteFileTests): one upload chunk at a time, read back from disk.
+                WriteFileTests.TheFirstChunkCreatesTheFile,
+                WriteFileTests.ALaterChunkLandsAtItsOffset,
+                WriteFileTests.ATruncatingChunkReplacesTheFile,
+                WriteFileTests.AChunkWithoutTruncateKeepsTheTail,
+                WriteFileTests.AWriteWithoutCreateRefusesAMissingFile,
+                WriteFileTests.AnAppendLandsAtTheEnd,
+                WriteFileTests.AWriteWithAppendLandsAtTheEnd,
+                WriteFileTests.AnEmptyChunkCreatesOrEmptiesTheFile,
+                WriteFileTests.MalformedWritesAreRefused,
+                WriteFileTests.AWritePathTooLongIsRefused,
+                WriteFileTests.AWriteToADirectoryIsRefused,
+                WriteFileTests.EveryWriteReplyEchoesItsCorrelationId,
+
                 // The dial sequence (DialPlanTests): recording stand-ins, no socket.
                 DialPlanTests.EdgeAddressesAreTheSharedFive,
                 DialPlanTests.TheWaitsAreTheAgreedOnes,

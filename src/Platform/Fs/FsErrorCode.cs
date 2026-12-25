@@ -1,14 +1,16 @@
 namespace CSharpAgent
 {
-    // The cause a refused listing answers with, in the error-detail tail [status 1][cause u32]:
-    // the C2's platform-independent vocabulary. The agent classifies its own NTSTATUS here,
-    // so the panel never keeps per-OS code tables.
+    // The cause a refused filesystem command answers with, in the error-detail tail
+    // [status 1][cause u32]: the C2's platform-independent vocabulary. The agent classifies
+    // its own NTSTATUS here, so the panel never keeps per-OS code tables.
     internal static class FsErrorCode
     {
-        internal const uint OpenFailed = 50;        // the directory could not be opened, for no reason below
-        internal const uint ReadFailed = 52;        // the enumeration failed inside a page, for no reason below
+        internal const uint OpenFailed = 50;        // the file or directory could not be opened, for no reason below
+        internal const uint ReadFailed = 52;        // the read or enumeration failed, for no reason below
+        internal const uint WriteFailed = 53;       // the write failed, for no reason below
+        internal const uint SeekFailed = 57;        // the offset a write names could not be set
         internal const uint PathTooLong = 59;       // the request's path is longer than the agent opens
-        internal const uint MalformedCommand = 66;  // no block after the path, or too few bytes for the one it names
+        internal const uint MalformedCommand = 66;  // no block after the path, too few bytes for the one it names, or a write it could not follow through
         internal const uint AccessDenied = 67;
         internal const uint PathNotFound = 68;
         internal const uint DeviceGone = 69;
@@ -19,6 +21,8 @@ namespace CSharpAgent
             switch (status)
             {
                 case 0xC0000022:  // STATUS_ACCESS_DENIED
+                    return AccessDenied;
+                case 0x80070005:  // E_ACCESSDENIED - the portable-device write refusal
                     return AccessDenied;
                 case 0xC0000034:  // STATUS_OBJECT_NAME_NOT_FOUND
                 case 0xC000003A:  // STATUS_OBJECT_PATH_NOT_FOUND

@@ -25,6 +25,11 @@ namespace CSharpAgent
         private Wpd.StreamState _wpd;
         private bool _isWpd;
 
+        // Why the last Open failed, for the cause a refused command answers with (0 = it
+        // returned before its syscall, or nothing failed). Open reports through the static:
+        // it hands back no file to read it from.
+        internal static uint LastOpenStatus;
+
         private File(IntPtr handle, ulong fileSize)
         {
             _handle = handle;
@@ -43,6 +48,7 @@ namespace CSharpAgent
 
         internal static File Open(string path, int flags)
         {
+            LastOpenStatus = 0;
             if (path == null || path.Length == 0 || path.Length >= 32768)
                 return null;
 
@@ -52,7 +58,10 @@ namespace CSharpAgent
             {
                 uint writeModeFlags = ModeWrite | ModeAppend | ModeCreate | ModeTruncate;
                 if ((flags & writeModeFlags) != 0)
-                    return null; 
+                {
+                    LastOpenStatus = 0x80070005;   // E_ACCESSDENIED, the way PIA refuses a portable-device write
+                    return null;
+                }
 
                 ulong streamSize;
                 var stream = Wpd.OpenStream(path, out streamSize);
@@ -71,10 +80,12 @@ namespace CSharpAgent
             var desiredAccess = 0u;
             if ((flags & ModeRead) != 0)
                 desiredAccess |= FileInformation.GENERIC_READ;
-            if ((flags & ModeWrite) != 0)
-                desiredAccess |= FileInformation.GENERIC_WRITE;
+            // NT appends only while the handle holds FILE_APPEND_DATA WITHOUT FILE_WRITE_DATA
+            // (GENERIC_WRITE expands to both): with both, a write lands at the file pointer.
             if ((flags & ModeAppend) != 0)
-                desiredAccess |= FileInformation.FILE_APPEND_DATA;
+                desiredAccess |= FileInformation.FILE_APPEND_DATA | FileInformation.FILE_WRITE_ATTRIBUTES | FileInformation.FILE_WRITE_EA | FileInformation.READ_CONTROL;
+            else if ((flags & ModeWrite) != 0)
+                desiredAccess |= FileInformation.GENERIC_WRITE;
 
             var creationDisposition = FileInformation.FILE_OPEN;
             if ((flags & ModeCreate) != 0)
@@ -97,7 +108,7 @@ namespace CSharpAgent
                     var objAttr = new OBJECT_ATTRIBUTES();
                     objAttr.Length = (uint)Marshal.SizeOf(typeof(OBJECT_ATTRIBUTES));
                     objAttr.ObjectName = namePtr;
-                    objAttr.Attributes = 0;
+                    objAttr.Attributes = FileInformation.OBJ_CASE_INSENSITIVE;
                     var ioStatusBlock = new IO_STATUS_BLOCK();
                     var allocationSize = 0L;
 
@@ -108,7 +119,10 @@ namespace CSharpAgent
                         FileInformation.FILE_SHARE_READ, creationDisposition, ntFlags, IntPtr.Zero, 0);
 
                     if (status != 0 || handle == IntPtr.Zero)
-                        return null;   
+                    {
+                        LastOpenStatus = (uint)status;
+                        return null;
+                    }
 
                     var size = 0ul;
                     var standard = Marshal.AllocHGlobal(24);   // FILE_STANDARD_INFORMATION
@@ -276,25 +290,30 @@ namespace CSharpAgent
             return (int)ioStatusBlock.Information.ToInt64();
         }
 
-        public int Write(byte[] buffer)
+        // Writes count bytes of buffer from index at the file's own offset - a span, so a
+        // command's data is copied once, straight into native memory. status carries the
+        // NTSTATUS of a write that failed (0 when the call never reached the syscall); the
+        // return is -1 then.
+        public int Write(byte[] buffer, int index, int count, out uint status)
         {
-            if (!IsValid() || _wpd != null || buffer == null || buffer.Length == 0)
-                return -1;   
+            status = 0;
+            if (!IsValid() || _wpd != null || buffer == null || index < 0 || count <= 0 || index + count > buffer.Length)
+                return -1;
 
             var ioStatusBlock = new IO_STATUS_BLOCK();
             NtdllApi nt;
             if (!NtdllApi.TryCreateNtdll(out nt))
                 return -1;
-            
+
             IntPtr pIosb = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(IO_STATUS_BLOCK)));
-            IntPtr pBuffer = Marshal.AllocHGlobal(buffer.Length);
-            int status;
+            IntPtr pBuffer = Marshal.AllocHGlobal(count);
+            int writeStatus;
             try
             {
                 Marshal.StructureToPtr(ioStatusBlock, pIosb, false);
-                Marshal.Copy(buffer, 0, pBuffer, buffer.Length);
+                Marshal.Copy(buffer, index, pBuffer, count);
 
-                status = nt.ZwWriteFile(_handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, pIosb, pBuffer, (uint)buffer.Length, IntPtr.Zero, IntPtr.Zero);
+                writeStatus = nt.ZwWriteFile(_handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, pIosb, pBuffer, (uint)count, IntPtr.Zero, IntPtr.Zero);
 
                 ioStatusBlock = (IO_STATUS_BLOCK)Marshal.PtrToStructure(pIosb, typeof(IO_STATUS_BLOCK));
             }
@@ -304,8 +323,11 @@ namespace CSharpAgent
                 Marshal.FreeHGlobal(pIosb);
             }
 
-            if (status != 0)
-                return -1; 
+            if (writeStatus != 0)
+            {
+                status = (uint)writeStatus;
+                return -1;
+            }
             return (int)ioStatusBlock.Information.ToInt64();
         }
 

@@ -5,6 +5,9 @@ namespace CSharpAgent
         internal const uint GENERIC_READ = 0x80000000;
         internal const uint GENERIC_WRITE = 0x40000000;
         internal const uint FILE_APPEND_DATA = 0x00000004;
+        internal const uint FILE_WRITE_EA = 0x00000010;
+        internal const uint FILE_WRITE_ATTRIBUTES = 0x00000100;
+        internal const uint READ_CONTROL = 0x00020000;
         internal const uint FILE_LIST_DIRECTORY = 0x00000001;
         internal const uint FILE_READ_ATTRIBUTES = 0x00000080;
         internal const uint DELETE = 0x00010000;

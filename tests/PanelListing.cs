@@ -237,7 +237,7 @@ namespace CSharpAgentTests
     }
 
     // The panel's listing commands - the C2's AgentWire.BuildListCommand / BuildListCloseCommand
-    // the way the pool hands them to the hub: [opcode][corrId u32le][payload].
+    // and its PutFileContent - the way the pool hands them to the hub: [opcode][corrId u32le][payload].
     internal static class PanelWire
     {
         internal static byte[] ListCommand(string path, ulong cursor, uint maxEntries, uint corrId)
@@ -297,7 +297,23 @@ namespace CSharpAgentTests
             return p;
         }
 
-        private static byte[] Splice(byte[] payload, uint corrId)
+        /// <summary>The panel's PutFileContent (0x0D), one chunk of an upload:
+        /// [size u64][offset u64][mode u8][path + NUL][data].</summary>
+        internal static byte[] WriteCommand(string path, ulong offset, byte mode, byte[] data, uint corrId)
+        {
+            byte[] pathBytes = Encoding.Unicode.GetBytes(path + "\0");
+            byte[] payload = new byte[1 + 17 + pathBytes.Length + data.Length];
+            payload[0] = 0x0D;
+            Buffer.BlockCopy(BitConverter.GetBytes((ulong)data.Length), 0, payload, 1, 8);
+            Buffer.BlockCopy(BitConverter.GetBytes(offset), 0, payload, 9, 8);
+            payload[17] = mode;
+            Buffer.BlockCopy(pathBytes, 0, payload, 18, pathBytes.Length);
+            Buffer.BlockCopy(data, 0, payload, 18 + pathBytes.Length, data.Length);
+            return Splice(payload, corrId);
+        }
+
+        /// <summary>A command with the correlation id spliced in after its opcode.</summary>
+        internal static byte[] Splice(byte[] payload, uint corrId)
         {
             byte[] wire = new byte[payload.Length + 4];
             wire[0] = payload[0];
