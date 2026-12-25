@@ -20,10 +20,13 @@ namespace CSharpAgent
         public const int ModeBinary = 0x0020;
 
 
-        private IntPtr _handle;          
-        private ulong _fileSize;        
+        private IntPtr _handle;
+        private ulong _fileSize;
         private Wpd.StreamState _wpd;
         private bool _isWpd;
+
+        // The NTSTATUS (0 when none was had) behind the Open that just answered null.
+        internal static uint LastOpenStatus;
 
         private File(IntPtr handle, ulong fileSize)
         {
@@ -43,6 +46,7 @@ namespace CSharpAgent
 
         internal static File Open(string path, int flags)
         {
+            LastOpenStatus = 0;
             if (path == null || path.Length == 0 || path.Length >= 32768)
                 return null;
 
@@ -50,9 +54,10 @@ namespace CSharpAgent
             string wpdSubpath;
             if (Wpd.TryParsePath(path, out wpdToken, out wpdSubpath))
             {
+                // a portable device holds no file to write: refused as an open failure
                 uint writeModeFlags = ModeWrite | ModeAppend | ModeCreate | ModeTruncate;
                 if ((flags & writeModeFlags) != 0)
-                    return null; 
+                    return null;
 
                 ulong streamSize;
                 var stream = Wpd.OpenStream(path, out streamSize);
@@ -71,10 +76,13 @@ namespace CSharpAgent
             var desiredAccess = 0u;
             if ((flags & ModeRead) != 0)
                 desiredAccess |= FileInformation.GENERIC_READ;
-            if ((flags & ModeWrite) != 0)
-                desiredAccess |= FileInformation.GENERIC_WRITE;
+            // NT appends only while the handle holds FILE_APPEND_DATA without FILE_WRITE_DATA:
+            // with both, a write lands at the file pointer - 0 after open - and an "append"
+            // overwrites the file's head. So append is not a write, it is the alternative.
             if ((flags & ModeAppend) != 0)
                 desiredAccess |= FileInformation.FILE_APPEND_DATA;
+            else if ((flags & ModeWrite) != 0)
+                desiredAccess |= FileInformation.GENERIC_WRITE;
 
             var creationDisposition = FileInformation.FILE_OPEN;
             if ((flags & ModeCreate) != 0)
@@ -97,7 +105,9 @@ namespace CSharpAgent
                     var objAttr = new OBJECT_ATTRIBUTES();
                     objAttr.Length = (uint)Marshal.SizeOf(typeof(OBJECT_ATTRIBUTES));
                     objAttr.ObjectName = namePtr;
-                    objAttr.Attributes = 0;
+                    // the listing resolves names case-insensitively; an open must too, or a
+                    // path that arrived in another case lists but never opens
+                    objAttr.Attributes = FileInformation.OBJ_CASE_INSENSITIVE;
                     var ioStatusBlock = new IO_STATUS_BLOCK();
                     var allocationSize = 0L;
 
@@ -108,7 +118,10 @@ namespace CSharpAgent
                         FileInformation.FILE_SHARE_READ, creationDisposition, ntFlags, IntPtr.Zero, 0);
 
                     if (status != 0 || handle == IntPtr.Zero)
-                        return null;   
+                    {
+                        LastOpenStatus = (uint)status;
+                        return null;
+                    }
 
                     var size = 0ul;
                     var standard = Marshal.AllocHGlobal(24);   // FILE_STANDARD_INFORMATION
@@ -127,8 +140,11 @@ namespace CSharpAgent
             finally { nt.RtlFreeUnicodeString(ref ntPathU); }
         }
 
-        internal static bool Delete(string path)
+        // Removes the file, or the link itself when the path names one (the reparse point is
+        // opened, never followed); the close carries the deletion. status is the NTSTATUS.
+        internal static bool Delete(string path, out uint status)
         {
+            status = 0;
             if (path == null || path.Length == 0 || path.Length >= 32768)
                 return false;
 
@@ -138,7 +154,7 @@ namespace CSharpAgent
 
             var ntName = new UNICODE_STRING();
             if (nt.RtlDosPathNameToNtPathName_U(path, ref ntName, IntPtr.Zero, IntPtr.Zero) == 0)
-                return false; 
+                return false;
             try
             {
                 var namePtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(UNICODE_STRING)));
@@ -152,24 +168,83 @@ namespace CSharpAgent
                     var io = new IO_STATUS_BLOCK();
                     var allocationSize = 0L;
 
-
                     IntPtr handle;
-
-                    var status = nt.ZwCreateFile(out handle, FileInformation.SYNCHRONIZE | FileInformation.DELETE,
+                    var openStatus = nt.ZwCreateFile(out handle, FileInformation.SYNCHRONIZE | FileInformation.DELETE,
                         ref attr, ref io, ref allocationSize, 0, FileInformation.FILE_SHARE_ALL,
                         FileInformation.FILE_OPEN,
-                        FileInformation.FILE_DELETE_ON_CLOSE | FileInformation.FILE_NON_DIRECTORY_FILE,
+                        FileInformation.FILE_DELETE_ON_CLOSE | FileInformation.FILE_NON_DIRECTORY_FILE |
+                        FileInformation.FILE_OPEN_REPARSE_POINT,
                         IntPtr.Zero, 0);
+                    if (openStatus != 0)
+                    {
+                        status = (uint)openStatus;
+                        return false;
+                    }
 
-                    if (status != 0)
-                        return false;   
-
-                    nt.ZwClose(handle); 
+                    nt.ZwClose(handle);
                     return true;
                 }
                 finally { Marshal.FreeHGlobal(namePtr); }
             }
             finally { nt.RtlFreeUnicodeString(ref ntName); }
+        }
+
+        // The file attributes of the path itself, a link included (never its target): the path
+        // is opened as the reparse point it may be, with neither the directory nor the
+        // non-directory option, and asked by handle.
+        internal static bool TryGetAttributes(string path, out uint attributes)
+        {
+            attributes = 0;
+            if (path == null || path.Length == 0 || path.Length >= 32768)
+                return false;
+
+            NtdllApi nt;
+            if (!NtdllApi.TryCreateNtdll(out nt))
+                return false;
+
+            var uniName = new UNICODE_STRING();
+            if (nt.RtlDosPathNameToNtPathName_U(path, ref uniName, IntPtr.Zero, IntPtr.Zero) == 0)
+                return false;
+            try
+            {
+                var namePtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(UNICODE_STRING)));
+                try
+                {
+                    Marshal.StructureToPtr(uniName, namePtr, false);
+                    var objAttr = new OBJECT_ATTRIBUTES();
+                    objAttr.Length = (uint)Marshal.SizeOf(typeof(OBJECT_ATTRIBUTES));
+                    objAttr.ObjectName = namePtr;
+                    objAttr.Attributes = FileInformation.OBJ_CASE_INSENSITIVE;
+                    var ioStatusBlock = new IO_STATUS_BLOCK();
+                    var allocationSize = 0L;
+
+                    IntPtr handle;
+                    var status = nt.ZwCreateFile(out handle, FileInformation.FILE_READ_ATTRIBUTES | FileInformation.SYNCHRONIZE,
+                        ref objAttr, ref ioStatusBlock, ref allocationSize, 0, FileInformation.FILE_SHARE_ALL,
+                        FileInformation.FILE_OPEN, FileInformation.FILE_OPEN_REPARSE_POINT | FileInformation.FILE_SYNCHRONOUS_IO_NONALERT,
+                        IntPtr.Zero, 0);
+                    if (status != 0)
+                        return false;
+
+                    var tagInfo = Marshal.AllocHGlobal(8);   // FILE_ATTRIBUTE_TAG_INFORMATION
+                    try
+                    {
+                        var queryIo = new IO_STATUS_BLOCK();
+                        if (nt.ZwQueryInformationFile(handle, ref queryIo, tagInfo, 8,
+                                FileInformation.FileAttributeTagInformation) != 0)
+                            return false;
+                        attributes = (uint)Marshal.ReadInt32(tagInfo, 0);
+                        return true;
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(tagInfo);
+                        nt.ZwClose(handle);
+                    }
+                }
+                finally { Marshal.FreeHGlobal(namePtr); }
+            }
+            finally { nt.RtlFreeUnicodeString(ref uniName); }
         }
 
         internal static bool Exists(string path)
@@ -276,36 +351,44 @@ namespace CSharpAgent
             return (int)ioStatusBlock.Information.ToInt64();
         }
 
-        public int Write(byte[] buffer)
+        // Writes count bytes of buffer from index at the file's current position; the count
+        // written, or -1 with the NTSTATUS in status. The buffer is pinned for the call, not
+        // copied - a chunk is up to 16 MiB. The file is opened synchronously, so the call
+        // returns complete.
+        public int Write(byte[] buffer, int index, int count, out uint status)
         {
-            if (!IsValid() || _wpd != null || buffer == null || buffer.Length == 0)
-                return -1;   
+            status = 0;
+            if (!IsValid() || _wpd != null || buffer == null || count < 0 || index < 0 || index + count > buffer.Length)
+                return -1;
 
             var ioStatusBlock = new IO_STATUS_BLOCK();
             NtdllApi nt;
             if (!NtdllApi.TryCreateNtdll(out nt))
                 return -1;
-            
+
             IntPtr pIosb = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(IO_STATUS_BLOCK)));
-            IntPtr pBuffer = Marshal.AllocHGlobal(buffer.Length);
-            int status;
+            var pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+            int writeStatus;
             try
             {
                 Marshal.StructureToPtr(ioStatusBlock, pIosb, false);
-                Marshal.Copy(buffer, 0, pBuffer, buffer.Length);
+                IntPtr pBuffer = PebWalker.IntPtrAdd(pin.AddrOfPinnedObject(), index);
 
-                status = nt.ZwWriteFile(_handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, pIosb, pBuffer, (uint)buffer.Length, IntPtr.Zero, IntPtr.Zero);
+                writeStatus = nt.ZwWriteFile(_handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, pIosb, pBuffer, (uint)count, IntPtr.Zero, IntPtr.Zero);
 
                 ioStatusBlock = (IO_STATUS_BLOCK)Marshal.PtrToStructure(pIosb, typeof(IO_STATUS_BLOCK));
             }
             finally
             {
-                Marshal.FreeHGlobal(pBuffer);
+                pin.Free();
                 Marshal.FreeHGlobal(pIosb);
             }
 
-            if (status != 0)
-                return -1; 
+            if (writeStatus != 0)
+            {
+                status = (uint)writeStatus;
+                return -1;
+            }
             return (int)ioStatusBlock.Information.ToInt64();
         }
 
@@ -340,6 +423,13 @@ namespace CSharpAgent
 
         internal bool SetOffset(ulong absoluteOffset)
         {
+            uint status;
+            return SetOffset(absoluteOffset, out status);
+        }
+
+        internal bool SetOffset(ulong absoluteOffset, out uint status)
+        {
+            status = 0;
             if (!IsValid())
                 return false;
             if (_wpd != null)
@@ -350,8 +440,9 @@ namespace CSharpAgent
                 return false;
             var position = (long)absoluteOffset;
             var ioStatusBlock = new IO_STATUS_BLOCK();
-            return nt.ZwSetInformationFile(_handle, ref ioStatusBlock, ref position, 8,
-                FileInformation.FilePositionInformation) == 0;
+            status = (uint)nt.ZwSetInformationFile(_handle, ref ioStatusBlock, ref position, 8,
+                FileInformation.FilePositionInformation);
+            return status == 0;
         }
 
         internal bool MoveOffset(long relativeAmount, OffsetOrigin origin)

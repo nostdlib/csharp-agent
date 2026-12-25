@@ -46,6 +46,25 @@ namespace CSharpAgentTests
                 ListingTests.PageStopsAtItsTimeBudget,
                 ListingTests.WideDirectoryArrivesInBoundedPages,
 
+                // The write-side file commands (FsWriteTests): the request shapes, the refused roots,
+                // then against directories the tests build.
+                FsWriteTests.WriteRequestRejections,
+                FsWriteTests.WritePathLimits,
+                FsWriteTests.PathRequestRejections,
+                FsWriteTests.DeleteDirectoryRequest,
+                FsWriteTests.DeleteDirectoryRefusesRoots,
+                FsWriteTests.UnknownOpcodeStillAnswers2,
+                FsWriteTests.WriteFileCreatesAndExtends,
+                FsWriteTests.EmptyChunkMakesAnEmptyFile,
+                FsWriteTests.FirstChunkTruncatesAppendExtends,
+                FsWriteTests.WriteRefusalsCarryTheirCause,
+                FsWriteTests.CreateDirectoryIsSingleLevel,
+                FsWriteTests.DeleteDirectoryEmptyOnly,
+                FsWriteTests.DeleteDirectoryWalksTheTree,
+                FsWriteTests.DeleteDirectoryStopsAtTheDepthCap,
+                FsWriteTests.DeleteDirectoryRemovesALinkAsTheLink,
+                FsWriteTests.DeleteFileRemovesTheFile,
+
                 // The dial sequence (DialPlanTests): recording stand-ins, no socket.
                 DialPlanTests.EdgeAddressesAreTheSharedFive,
                 DialPlanTests.TheWaitsAreTheAgreedOnes,

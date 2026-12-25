@@ -450,6 +450,7 @@ namespace CSharpAgent
             entry.IsHidden = (attr & FileInformation.FileAttributeHidden) != 0;
             entry.IsSystem = (attr & FileInformation.FileAttributeSystem) != 0;
             entry.IsReadOnly = (attr & FileInformation.FileAttributeReadOnly) != 0;
+            entry.IsLink = (attr & FileInformation.FileAttributeReparsePoint) != 0;
             entry.CreationTime = creation;
             entry.LastModifiedTime = lastWrite;
             entry.IsDrive = name.Length == 3 && name[1] == ':' && name[2] == '\\';

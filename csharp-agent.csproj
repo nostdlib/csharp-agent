@@ -117,6 +117,7 @@
     <Compile Include="src\Platform\Fs\Directory.cs" />
     <Compile Include="src\Platform\Fs\DirectoryEntry.cs" />
     <Compile Include="src\Platform\Fs\DirectoryIterator.cs" />
+    <Compile Include="src\Platform\Fs\TreeDelete.cs" />
     <Compile Include="src\Platform\Fs\ListingCursors.cs" />
     <Compile Include="src\Platform\Fs\FsErrorCode.cs" />
     <Compile Include="src\Platform\Fs\Wpd.cs" />

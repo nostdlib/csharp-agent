@@ -24,6 +24,7 @@ namespace CSharpAgent
         internal const uint FILE_SYNCHRONOUS_IO_NONALERT = 0x00000020;
         internal const uint FILE_NON_DIRECTORY_FILE = 0x00000040;
         internal const uint FILE_DELETE_ON_CLOSE = 0x00001000;
+        internal const uint FILE_OPEN_REPARSE_POINT = 0x00200000;
         internal const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
         internal const uint FILE_ATTRIBUTE_DIRECTORY = 0x00000010;
 
@@ -37,10 +38,12 @@ namespace CSharpAgent
         internal const int FileNamesInformation = 12;
         internal const int FileDispositionInformation = 13;
         internal const int FilePositionInformation = 14;
+        internal const int FileAttributeTagInformation = 35;
 
         internal const uint FileAttributeReadOnly = 0x00000001;
         internal const uint FileAttributeHidden = 0x00000002;
         internal const uint FileAttributeSystem = 0x00000004;
         internal const uint FileAttributeDirectory = 0x00000010;
+        internal const uint FileAttributeReparsePoint = 0x00000400;
     }
 }
